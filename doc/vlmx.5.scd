@@ -1,0 +1,280 @@
+vlmx(5)
+
+# NAME
+
+vlmx - configuration file for the vlmx volume mixer
+
+# DESCRIPTION
+
+vlmx reads its configuration from *$XDG_CONFIG_HOME/vlmx/config* (or
+*~/.config/vlmx/config* when *XDG_CONFIG_HOME* is unset). The file consists of
+one *key=value* pair per line. Empty lines and lines starting with *#* are
+ignored. Values may be surrounded by whitespace.
+
+*include*=_path_
+	Read additional configuration from _path_. Relative paths are resolved
+	against the directory containing the current file, *~* is expanded, and
+	shell glob patterns are supported.
+
+# APPEARANCE
+
+*font*=_[family] [style] [size]_
+	Pango font description used for all text.
+
+	Default: monospace 11
+
+*width*=_px_
+	Total panel width. When 0, the panel width is computed from the label,
+	bar and percentage columns. When set, the width is used if it is wider
+	than the computed width.
+
+	Default: 0
+
+*max-height*=_px_
+	Maximum panel height. When the content is taller than this (or taller
+	than the space granted by the compositor), the mixer becomes scrollable
+	with the mouse wheel, Page Up/Down, and the arrow keys.
+
+	Default: 0 (no explicit limit)
+
+*padding*=_directional_
+	Padding between the border and the content. See *DIRECTIONAL VALUES*.
+
+	Default: 12,16
+
+*margin*=_directional_
+	Margin between the panel and the edges of the output.
+
+	Default: 8
+
+*border-size*=_px_
+	Border thickness. Set to 0 to disable the border.
+
+	Default: 1
+
+*border-radius*=_directional_
+	Corner radii in the order top-left, top-right, bottom-right, bottom-left.
+
+	Default: 8
+
+*background-color*=_color_
+	Panel background color.
+
+	Default: #1d2021f2
+
+*border-color*=_color_
+	Panel border color.
+
+	Default: #504945ff
+
+*text-color*=_color_
+	Label and percentage text color.
+
+	Default: #ebdbb2ff
+
+*bar-fill-color*=_color_
+	Color of the filled part of the volume bar.
+
+	Default: #fabd2fff
+
+*bar-empty-color*=_color_
+	Color of the unfilled part of the volume bar.
+
+	Default: #504945ff
+
+*muted-color*=_color_
+	Color used for muted labels, percentages and bar fill.
+
+	Default: #7c6f64ff
+
+*hover-color*=_color_
+	Background color of the hovered row.
+
+	Default: #ffffff14
+
+*selected-color*=_color_
+	Background color of the keyboard-selected row.
+
+	Default: #ffffff24
+
+*backdrop-color*=_color_
+	Color of the full-screen backdrop behind the panel.
+
+	Default: #00000080
+
+# MIXER
+
+*bar-size*=_n_
+	Number of bar cells.
+
+	Default: 19
+
+*bar-fill-char*=_text_
+	Character(s) used for filled bar cells.
+
+	Default: 0
+
+*bar-empty-char*=_text_
+	Character(s) used for empty bar cells.
+
+	Default: -
+
+*label-width*=_n_
+	Width of the label column in character cells. Longer labels are
+	ellipsized.
+
+	Default: 15
+
+*row-spacing*=_px_
+	Vertical spacing between rows in the same section.
+
+	Default: 2
+
+*section-spacing*=_px_
+	Vertical spacing between the sink, stream and source sections.
+
+	Default: 10
+
+*percent-suffix*=_text_
+	Text appended to the volume percentage, for example *%*.
+
+	Default: empty
+
+*mute-text*=_text_
+	Text shown in the percentage column when a row is muted.
+
+	Default: MUTE
+
+*sink-label*=_text_
+	Label for the default output (sink) row.
+
+	Default: VOLUME
+
+*source-label*=_text_
+	Label for the default input (source) row.
+
+	Default: Microphone
+
+*volume-step*=_percent_
+	Amount by which the mouse wheel and arrow keys change the volume.
+
+	Default: 5
+
+*scroll-step*=_px_
+	Distance scrolled per scroll line when the mixer overflows. A typical
+	mouse wheel notch reports 1.5 lines.
+
+	Default: 40
+
+*max-volume*=_percent_
+	Maximum volume allowed when adjusting a row. Dragging the bar itself
+	maps to 0-100%.
+
+	Default: 200
+
+*close-on-click-outside*=_0|1_
+	Create a full-screen backdrop and hide the mixer when it is clicked.
+	When disabled, no backdrop is created and clicks outside the panel go to
+	the windows below.
+
+	Default: 1
+
+*show-sink*=_0|1_
+	Show the default sink row.
+
+	Default: 1
+
+*show-streams*=_0|1_
+	Show application playback streams.
+
+	Default: 1
+
+*show-source*=_0|1_
+	Show the default source (microphone) row.
+
+	Default: 1
+
+*wheel-adjusts-volume*=_0|1_
+	When the pointer is over the bar or percentage of a row, the mouse wheel
+	adjusts that row's volume. Otherwise the wheel scrolls the row list.
+
+	Default: 1
+
+# LAYOUT
+
+*output*=_name_
+	Show the mixer on the named Wayland output. If empty, the compositor
+	places it on the currently focused output.
+
+	Default: empty
+
+*layer*=background|bottom|top|overlay
+	Layer-shell layer used by the mixer.
+
+	Default: overlay
+
+*anchor*=center|top-left|top-center|top-right|bottom-left|bottom-center|bottom-right|center-left|center-right
+	Anchor point of the panel on the output.
+
+	Default: center
+
+# COLORS
+
+Colors are specified as *#rrggbb* or *#rrggbbaa*. The alpha component is
+optional and defaults to fully opaque.
+
+# DIRECTIONAL VALUES
+
+Directional values accept one to four comma-separated integers, interpreted
+like CSS margins:
+
+- 1 value: top, right, bottom, left
+- 2 values: vertical, horizontal
+- 3 values: top, horizontal, bottom
+- 4 values: top, right, bottom, left
+
+For *border-radius*, the four values are top-left, top-right, bottom-right and
+bottom-left.
+
+# CONTROLS
+
+- Left click or drag on a bar: set the row's volume.
+- Left click on the percentage column: toggle mute.
+- Middle click on a row: toggle mute.
+- Mouse wheel over a bar or percentage: adjust that row's volume.
+- Mouse wheel elsewhere: scroll the list.
+- Up/Down: select a row. Left/Right: adjust volume (hold Shift for 1% steps).
+  *m*: toggle mute on the selected row. Page Up/Page Down: scroll.
+  Home/End: scroll to top/bottom.
+- Escape or left click on the backdrop: hide the mixer.
+
+# EXAMPLES
+
+	# ~/.config/vlmx/config
+	font=monospace 11
+	width=0
+	padding=12,16
+	border-radius=8
+	background-color=#1d2021f2
+	border-color=#504945ff
+	text-color=#ebdbb2ff
+	bar-fill-color=#fabd2fff
+	bar-empty-color=#504945ff
+	muted-color=#7c6f64ff
+	backdrop-color=#00000080
+
+	sink-label=VOLUME
+	source-label=Microphone
+	bar-size=19
+	bar-fill-char=0
+	bar-empty-char=-
+	label-width=15
+	volume-step=5
+	max-volume=200
+	percent-suffix=
+	anchor=center
+	close-on-click-outside=1
+
+# SEE ALSO
+
+*vlmx*(1)

@@ -1,0 +1,643 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "vlmx.h"
+
+static int clamp_int(int value, int min, int max) {
+	if (value < min) {
+		return min;
+	}
+	if (value > max) {
+		return max;
+	}
+	return value;
+}
+
+void state_init(struct vlmx_state *state) {
+	state->running = true;
+	state->visible = false;
+	wl_list_init(&state->outputs);
+	wl_list_init(&state->seats);
+	state->ipc_fd = -1;
+	state->signal_fd = -1;
+
+	state->scratch_surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,
+		1, 1);
+	state->scratch_cairo = cairo_create(state->scratch_surface);
+	state->scratch_pango = pango_cairo_create_context(state->scratch_cairo);
+}
+
+void state_finish(struct vlmx_state *state) {
+	state_hide(state);
+	if (state->audio != NULL) {
+		audio_destroy(state->audio);
+		state->audio = NULL;
+	}
+	wayland_finish(state);
+	free(state->rows);
+	state->rows = NULL;
+	state->row_count = 0;
+	state->row_capacity = 0;
+	if (state->scratch_pango != NULL) {
+		g_object_unref(state->scratch_pango);
+	}
+	if (state->scratch_cairo != NULL) {
+		cairo_destroy(state->scratch_cairo);
+	}
+	if (state->scratch_surface != NULL) {
+		cairo_surface_destroy(state->scratch_surface);
+	}
+	free(state->socket_path);
+	config_finish(&state->config);
+}
+
+static void prune_overrides(struct vlmx_state *state, uint64_t now,
+		bool *removed_out) {
+	bool removed = false;
+	for (size_t i = 0; i < VLMX_MAX_OVERRIDES; i++) {
+		struct vlmx_override *ov = &state->overrides[i];
+		if (!ov->key.valid) {
+			continue;
+		}
+		bool active_drag = state->dragging &&
+			vlmx_key_eq(ov->key, state->drag_key);
+		bool empty = !ov->has_volume && !ov->has_mute;
+		if (empty) {
+			memset(ov, 0, sizeof(*ov));
+			removed = true;
+		} else if (now >= ov->expires_ms) {
+			if (active_drag) {
+				ov->expires_ms = now + VLMX_OVERRIDE_TTL_MS;
+				continue;
+			}
+			memset(ov, 0, sizeof(*ov));
+			removed = true;
+		}
+	}
+	if (removed_out != NULL) {
+		*removed_out = removed;
+	}
+}
+
+static struct vlmx_override *find_override(struct vlmx_state *state,
+		struct vlmx_key key) {
+	for (size_t i = 0; i < VLMX_MAX_OVERRIDES; i++) {
+		if (state->overrides[i].key.valid &&
+				vlmx_key_eq(state->overrides[i].key, key)) {
+			return &state->overrides[i];
+		}
+	}
+	return NULL;
+}
+
+static struct vlmx_override *get_override(struct vlmx_state *state,
+		struct vlmx_key key, uint64_t now) {
+	struct vlmx_override *ov = find_override(state, key);
+	if (ov != NULL) {
+		return ov;
+	}
+	for (size_t i = 0; i < VLMX_MAX_OVERRIDES; i++) {
+		if (!state->overrides[i].key.valid) {
+			ov = &state->overrides[i];
+			memset(ov, 0, sizeof(*ov));
+			ov->key = key;
+			return ov;
+		}
+	}
+	// Table is full of live overrides: replace the earliest expiring one.
+	ov = &state->overrides[0];
+	for (size_t i = 1; i < VLMX_MAX_OVERRIDES; i++) {
+		if (state->overrides[i].expires_ms < ov->expires_ms) {
+			ov = &state->overrides[i];
+		}
+	}
+	memset(ov, 0, sizeof(*ov));
+	ov->key = key;
+	return ov;
+}
+
+static void override_set_volume(struct vlmx_state *state, struct vlmx_key key,
+		int volume) {
+	uint64_t now = vlmx_now_ms();
+	bool removed = false;
+	prune_overrides(state, now, &removed);
+	struct vlmx_override *ov = get_override(state, key, now);
+	ov->has_volume = true;
+	ov->volume = volume;
+	ov->expires_ms = now + VLMX_OVERRIDE_TTL_MS;
+}
+
+static void override_set_mute(struct vlmx_state *state, struct vlmx_key key,
+		bool mute) {
+	uint64_t now = vlmx_now_ms();
+	bool removed = false;
+	prune_overrides(state, now, &removed);
+	struct vlmx_override *ov = get_override(state, key, now);
+	ov->has_mute = true;
+	ov->mute = mute;
+	ov->expires_ms = now + VLMX_OVERRIDE_TTL_MS;
+}
+
+static void apply_overrides(struct vlmx_state *state, struct vlmx_row *row) {
+	struct vlmx_key key = {.kind = row->kind, .index = row->index,
+		.valid = true};
+	struct vlmx_override *ov = find_override(state, key);
+	if (ov == NULL) {
+		return;
+	}
+	if (ov->has_volume) {
+		if (row->volume == ov->volume) {
+			ov->has_volume = false;
+		} else {
+			row->volume = ov->volume;
+		}
+	}
+	if (ov->has_mute) {
+		if (row->mute == ov->mute) {
+			ov->has_mute = false;
+		} else {
+			row->mute = ov->mute;
+		}
+	}
+}
+
+static void append_row(struct vlmx_state *state, struct vlmx_row **rows,
+		size_t *count, size_t *capacity, struct vlmx_row row) {
+	if (*count == *capacity) {
+		size_t new_cap = *capacity == 0 ? 16 : *capacity * 2;
+		struct vlmx_row *new_rows = realloc(*rows,
+			new_cap * sizeof(*new_rows));
+		if (new_rows == NULL) {
+			return;
+		}
+		*rows = new_rows;
+		*capacity = new_cap;
+	}
+	apply_overrides(state, &row);
+	(*rows)[(*count)++] = row;
+}
+
+static int stream_index_cmp(const void *a, const void *b) {
+	const struct vlmx_audio_stream *sa = a;
+	const struct vlmx_audio_stream *sb = b;
+	if (sa->index < sb->index) {
+		return -1;
+	}
+	if (sa->index > sb->index) {
+		return 1;
+	}
+	return 0;
+}
+
+static bool rows_equal(const struct vlmx_row *a, size_t a_count,
+		const struct vlmx_row *b, size_t b_count) {
+	if (a_count != b_count) {
+		return false;
+	}
+	for (size_t i = 0; i < a_count; i++) {
+		if (a[i].kind != b[i].kind || a[i].index != b[i].index ||
+				a[i].volume != b[i].volume || a[i].mute != b[i].mute ||
+				strcmp(a[i].label, b[i].label) != 0) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool key_exists(const struct vlmx_state *state,
+		const struct vlmx_row *rows, size_t count, struct vlmx_key key) {
+	if (!key.valid) {
+		return false;
+	}
+	for (size_t i = 0; i < count; i++) {
+		if (rows[i].kind == key.kind && rows[i].index == key.index) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void validate_key(struct vlmx_key *key, const struct vlmx_row *rows,
+		size_t count) {
+	if (key->valid && !key_exists(NULL, rows, count, *key)) {
+		*key = vlmx_key_none();
+	}
+}
+
+bool state_sync_rows(struct vlmx_state *state) {
+	struct vlmx_audio_snapshot snapshot;
+	audio_snapshot(state->audio, &snapshot);
+	if (snapshot.stream_count > 1) {
+		qsort(snapshot.streams, snapshot.stream_count,
+			sizeof(*snapshot.streams), stream_index_cmp);
+	}
+
+	uint64_t now = vlmx_now_ms();
+	prune_overrides(state, now, NULL);
+
+	struct vlmx_row *new_rows = NULL;
+	size_t new_count = 0;
+	size_t new_cap = 0;
+
+	if (state->config.show_sink && snapshot.sink.present) {
+		struct vlmx_row row = {
+			.kind = VL_ROW_SINK,
+			.index = snapshot.sink.index,
+			.volume = snapshot.sink.volume,
+			.mute = snapshot.sink.mute,
+		};
+		snprintf(row.label, sizeof(row.label), "%s",
+			state->config.sink_label);
+		append_row(state, &new_rows, &new_count, &new_cap, row);
+	}
+	if (state->config.show_streams) {
+		for (size_t i = 0; i < snapshot.stream_count; i++) {
+			struct vlmx_row row = {
+				.kind = VL_ROW_STREAM,
+				.index = snapshot.streams[i].index,
+				.volume = snapshot.streams[i].volume,
+				.mute = snapshot.streams[i].mute,
+			};
+			snprintf(row.label, sizeof(row.label), "%s",
+				snapshot.streams[i].label);
+			append_row(state, &new_rows, &new_count, &new_cap, row);
+		}
+	}
+	if (state->config.show_source && snapshot.source.present) {
+		struct vlmx_row row = {
+			.kind = VL_ROW_SOURCE,
+			.index = snapshot.source.index,
+			.volume = snapshot.source.volume,
+			.mute = snapshot.source.mute,
+		};
+		snprintf(row.label, sizeof(row.label), "%s",
+			state->config.source_label);
+		append_row(state, &new_rows, &new_count, &new_cap, row);
+	}
+	if (new_count == 0) {
+		struct vlmx_row row = {
+			.kind = VL_ROW_MESSAGE,
+			.index = 0,
+			.volume = 0,
+			.mute = false,
+		};
+		snprintf(row.label, sizeof(row.label), "%s",
+			snapshot.ready ? "No audio devices" : "No audio server");
+		append_row(state, &new_rows, &new_count, &new_cap, row);
+	}
+
+	audio_snapshot_free(&snapshot);
+
+	// Drop flags on overrides that have been confirmed by the server, and
+	// remove overrides that no longer match anything.
+	for (size_t i = 0; i < new_count; i++) {
+		struct vlmx_key key = {.kind = new_rows[i].kind,
+			.index = new_rows[i].index, .valid = true};
+		struct vlmx_override *ov = find_override(state, key);
+		if (ov != NULL && !ov->has_volume && !ov->has_mute) {
+			memset(ov, 0, sizeof(*ov));
+		}
+	}
+
+	validate_key(&state->hovered, new_rows, new_count);
+	validate_key(&state->selected, new_rows, new_count);
+	validate_key(&state->drag_key, new_rows, new_count);
+	validate_key(&state->press_mute_key, new_rows, new_count);
+	if (!state->drag_key.valid) {
+		state->dragging = false;
+	}
+
+	bool changed = !rows_equal(state->rows, state->row_count, new_rows,
+		new_count);
+	if (changed) {
+		free(state->rows);
+		state->rows = new_rows;
+		state->row_count = new_count;
+		state->row_capacity = new_cap;
+	} else {
+		free(new_rows);
+	}
+	return changed;
+}
+
+void state_panel_content_changed(struct vlmx_state *state) {
+	struct vlmx_surface *panel = state->panel;
+	if (panel == NULL) {
+		return;
+	}
+	int natural_width = 0;
+	int natural_height = 0;
+	measure_panel(state, &natural_width, &natural_height);
+	int req_w = state->config.width > natural_width ?
+		state->config.width : natural_width;
+	int req_h = natural_height;
+	if (state->config.max_height > 0 &&
+			req_h > state->config.max_height) {
+		req_h = state->config.max_height;
+	}
+	if (req_w < 1) {
+		req_w = 1;
+	}
+	if (req_h < 1) {
+		req_h = 1;
+	}
+	if (!panel->configured || req_w != panel->requested_width ||
+			req_h != panel->requested_height) {
+		panel->requested_width = req_w;
+		panel->requested_height = req_h;
+		zwlr_layer_surface_v1_set_size(panel->layer_surface, req_w, req_h);
+		wl_surface_commit(panel->wl_surface);
+		return;
+	}
+	surface_mark_dirty(panel);
+}
+
+void state_mark_panel_dirty(struct vlmx_state *state) {
+	if (state->panel != NULL) {
+		surface_mark_dirty(state->panel);
+	}
+}
+
+static void reset_pointer_state(struct vlmx_state *state) {
+	state->hovered = vlmx_key_none();
+	state->selected = vlmx_key_none();
+	state->drag_key = vlmx_key_none();
+	state->press_mute_key = vlmx_key_none();
+	state->dragging = false;
+	state->scroll_accum = 0;
+	state->volume_accum = 0;
+	state->scroll_offset = 0;
+}
+
+void state_show(struct vlmx_state *state) {
+	if (state->visible) {
+		return;
+	}
+	state->visible = true;
+	reset_pointer_state(state);
+	state_sync_rows(state);
+	if (state->config.close_on_click_outside) {
+		surface_create_backdrop(state);
+	}
+	surface_create_panel(state);
+}
+
+void state_hide(struct vlmx_state *state) {
+	if (!state->visible && state->panel == NULL &&
+			state->backdrop == NULL) {
+		return;
+	}
+	state->visible = false;
+	if (state->backdrop != NULL) {
+		struct vlmx_surface *backdrop = state->backdrop;
+		state->backdrop = NULL;
+		surface_destroy(backdrop);
+	}
+	if (state->panel != NULL) {
+		struct vlmx_surface *panel = state->panel;
+		state->panel = NULL;
+		surface_destroy(panel);
+	}
+	reset_pointer_state(state);
+}
+
+void state_toggle(struct vlmx_state *state) {
+	if (state->visible) {
+		state_hide(state);
+	} else {
+		state_show(state);
+	}
+}
+
+void state_reload_config(struct vlmx_state *state) {
+	struct vlmx_config new_config;
+	config_init_defaults(&new_config);
+	char *path = config_default_path();
+	bool ok = config_load_file(&new_config, path);
+	free(path);
+	if (!ok) {
+		config_finish(&new_config);
+		return;
+	}
+	bool was_visible = state->visible;
+	if (was_visible) {
+		state_hide(state);
+	}
+	config_finish(&state->config);
+	state->config = new_config;
+	state_sync_rows(state);
+	if (was_visible) {
+		state_show(state);
+	}
+}
+
+static struct vlmx_row *row_by_index(struct vlmx_state *state, size_t idx) {
+	if (idx >= state->row_count) {
+		return NULL;
+	}
+	return &state->rows[idx];
+}
+
+void state_set_row_volume(struct vlmx_state *state, size_t row_idx,
+		int volume) {
+	struct vlmx_row *row = row_by_index(state, row_idx);
+	if (row == NULL || row->kind == VL_ROW_MESSAGE) {
+		return;
+	}
+	volume = clamp_int(volume, 0, state->config.max_volume);
+	struct vlmx_key key = {.kind = row->kind, .index = row->index,
+		.valid = true};
+	override_set_volume(state, key, volume);
+	audio_set_volume(state->audio, row->kind, row->index, volume);
+	state_sync_rows(state);
+	state_panel_content_changed(state);
+}
+
+void state_adjust_row_volume(struct vlmx_state *state, size_t row_idx,
+		int delta) {
+	struct vlmx_row *row = row_by_index(state, row_idx);
+	if (row == NULL || row->kind == VL_ROW_MESSAGE) {
+		return;
+	}
+	state_set_row_volume(state, row_idx, row->volume + delta);
+}
+
+void state_toggle_row_mute(struct vlmx_state *state, size_t row_idx) {
+	struct vlmx_row *row = row_by_index(state, row_idx);
+	if (row == NULL || row->kind == VL_ROW_MESSAGE) {
+		return;
+	}
+	bool mute = !row->mute;
+	struct vlmx_key key = {.kind = row->kind, .index = row->index,
+		.valid = true};
+	override_set_mute(state, key, mute);
+	audio_set_mute(state->audio, row->kind, row->index, mute);
+	state_sync_rows(state);
+	state_panel_content_changed(state);
+}
+
+static void ensure_panel_layout(struct vlmx_state *state) {
+	struct vlmx_surface *panel = state->panel;
+	if (panel == NULL || !panel->configured) {
+		return;
+	}
+	layout_rows(state, state->scratch_pango, panel->width, panel->height);
+}
+
+static void ensure_selected_visible(struct vlmx_state *state) {
+	struct vlmx_surface *panel = state->panel;
+	if (panel == NULL || !panel->configured) {
+		return;
+	}
+	ensure_panel_layout(state);
+	for (size_t i = 0; i < state->row_count; i++) {
+		struct vlmx_row *row = &state->rows[i];
+		struct vlmx_key key = {.kind = row->kind, .index = row->index,
+			.valid = true};
+		if (!vlmx_key_eq(key, state->selected)) {
+			continue;
+		}
+		int offset = state->scroll_offset;
+		int view = state->layout.inner_h;
+		if (row->y < offset) {
+			offset = row->y;
+		} else if (row->y + row->height > offset + view) {
+			offset = row->y + row->height - view;
+		}
+		offset = clamp_int(offset, 0, state->layout.scroll_max);
+		if (offset != state->scroll_offset) {
+			state->scroll_offset = offset;
+			surface_mark_dirty(panel);
+		}
+		return;
+	}
+}
+
+static bool row_is_interactive(const struct vlmx_row *row) {
+	return row->kind != VL_ROW_MESSAGE;
+}
+
+void state_select_step(struct vlmx_state *state, int dir) {
+	if (state->row_count == 0) {
+		return;
+	}
+	ssize_t current = -1;
+	for (size_t i = 0; i < state->row_count; i++) {
+		struct vlmx_key key = {.kind = state->rows[i].kind,
+			.index = state->rows[i].index, .valid = true};
+		if (vlmx_key_eq(key, state->selected)) {
+			current = (ssize_t)i;
+			break;
+		}
+	}
+	ssize_t next = -1;
+	if (current < 0) {
+		if (dir >= 0) {
+			for (size_t i = 0; i < state->row_count; i++) {
+				if (row_is_interactive(&state->rows[i])) {
+					next = (ssize_t)i;
+					break;
+				}
+			}
+		} else {
+			for (ssize_t i = (ssize_t)state->row_count - 1; i >= 0; i--) {
+				if (row_is_interactive(&state->rows[i])) {
+					next = i;
+					break;
+				}
+			}
+		}
+	} else {
+		int step = dir >= 0 ? 1 : -1;
+		for (ssize_t i = current + step; i >= 0 &&
+				i < (ssize_t)state->row_count; i += step) {
+			if (row_is_interactive(&state->rows[i])) {
+				next = i;
+				break;
+			}
+		}
+	}
+	if (next < 0) {
+		return;
+	}
+	state->selected = (struct vlmx_key){
+		.kind = state->rows[next].kind,
+		.index = state->rows[next].index,
+		.valid = true,
+	};
+	ensure_selected_visible(state);
+	state_mark_panel_dirty(state);
+}
+
+static ssize_t selected_row_index(struct vlmx_state *state) {
+	for (size_t i = 0; i < state->row_count; i++) {
+		struct vlmx_key key = {.kind = state->rows[i].kind,
+			.index = state->rows[i].index, .valid = true};
+		if (vlmx_key_eq(key, state->selected)) {
+			return (ssize_t)i;
+		}
+	}
+	return -1;
+}
+
+void state_adjust_selected(struct vlmx_state *state, int dir, bool fine) {
+	ssize_t idx = selected_row_index(state);
+	if (idx < 0) {
+		state_select_step(state, dir);
+		idx = selected_row_index(state);
+	}
+	if (idx < 0) {
+		return;
+	}
+	int step = fine ? 1 : state->config.volume_step;
+	state_adjust_row_volume(state, (size_t)idx, dir * step);
+	ensure_selected_visible(state);
+}
+
+void state_toggle_selected_mute(struct vlmx_state *state) {
+	ssize_t idx = selected_row_index(state);
+	if (idx < 0) {
+		return;
+	}
+	state_toggle_row_mute(state, (size_t)idx);
+}
+
+void state_scroll(struct vlmx_state *state, double amount) {
+	struct vlmx_surface *panel = state->panel;
+	if (panel == NULL || !panel->configured) {
+		return;
+	}
+	ensure_panel_layout(state);
+	int delta = (int)amount;
+	int offset = clamp_int(state->scroll_offset + delta, 0,
+		state->layout.scroll_max);
+	if (offset != state->scroll_offset) {
+		state->scroll_offset = offset;
+		surface_mark_dirty(panel);
+	}
+}
+
+int state_next_timeout_ms(struct vlmx_state *state) {
+	uint64_t now = vlmx_now_ms();
+	for (size_t i = 0; i < VLMX_MAX_OVERRIDES; i++) {
+		struct vlmx_override *ov = &state->overrides[i];
+		if (ov->key.valid && (ov->has_volume || ov->has_mute)) {
+			(void)now;
+			return 100;
+		}
+	}
+	return -1;
+}
+
+void state_tick(struct vlmx_state *state) {
+	uint64_t now = vlmx_now_ms();
+	bool removed = false;
+	prune_overrides(state, now, &removed);
+	if (removed) {
+		bool changed = state_sync_rows(state);
+		if (changed || state->visible) {
+			state_panel_content_changed(state);
+		}
+	}
+}
