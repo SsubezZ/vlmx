@@ -10,7 +10,7 @@ width=0
 # Maximum panel height in pixels; 0 means no explicit limit.
 max-height=0
 # Directional values: top,right,bottom,left (CSS margin shorthand).
-padding=12,16
+padding=10
 margin=8
 border-size=1
 border-radius=8
@@ -26,9 +26,9 @@ selected-color=#ffffff24
 backdrop-color=#00000080
 
 # Mixer
-bar-size=19
-bar-fill-char=0
-bar-empty-char=-
+# Bar dimensions in pixels.
+bar-width=180
+bar-height=10
 label-width=15
 row-spacing=2
 section-spacing=10
@@ -38,7 +38,7 @@ sink-label=VOLUME
 source-label=Microphone
 volume-step=5
 scroll-step=40
-max-volume=200
+max-volume=100
 
 # Behavior
 close-on-click-outside=1

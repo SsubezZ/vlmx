@@ -16,16 +16,6 @@ static void set_source_color(cairo_t *cairo, uint32_t color) {
 	cairo_set_source_rgba(cairo, r, g, b, a);
 }
 
-static guint16 color_channel16(uint32_t color, int shift) {
-	guint16 value = (color >> shift) & 0xFF;
-	return (guint16)((value << 8) | value);
-}
-
-static guint16 color_alpha16(uint32_t color) {
-	guint16 value = color & 0xFF;
-	return (guint16)((value << 8) | value);
-}
-
 static double min_double(double a, double b) {
 	return a < b ? a : b;
 }
@@ -130,6 +120,9 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 	pango_layout_get_pixel_size(layout, &w, &h);
 	g_object_unref(layout);
 	int line_h = h > 0 ? h : 1;
+	if (config->bar_height > line_h) {
+		line_h = config->bar_height;
+	}
 
 	int percent_cols = measure_digits(config->max_volume) +
 		(int)strlen(config->percent_suffix);
@@ -146,7 +139,7 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 	out->cell_w = cell_w;
 	out->line_h = line_h;
 	out->label_col_w = cell_w * config->label_width;
-	out->bar_w = cell_w * config->bar_size;
+	out->bar_w = config->bar_width;
 	out->percent_col_w = percent_col_w;
 	out->content_h = content_height(state, line_h);
 	int border = config->border_size * 2;
@@ -261,91 +254,50 @@ static void draw_percent(cairo_t *cairo, PangoContext *pango,
 	g_object_unref(layout);
 }
 
-static void draw_bar(cairo_t *cairo, PangoContext *pango,
-		struct vlmx_config *config, const struct vlmx_row *row, double x,
-		double y, double bar_w) {
-	int fill = 0;
-	int volume = row->volume;
-	if (volume < 0) volume = 0;
-	if (volume > 100) volume = 100;
-	fill = (int)lround((double)volume * config->bar_size / 100.0);
-	if (fill < 0) fill = 0;
-	if (fill > config->bar_size) fill = config->bar_size;
-
-	uint32_t fill_color = row->mute ? config->muted_color :
-		config->bar_fill_color;
-	uint32_t empty_color = config->bar_empty_color;
-
-	size_t fill_len = strlen(config->bar_fill_char);
-	size_t empty_len = strlen(config->bar_empty_char);
-	size_t total_len = fill_len * (size_t)fill +
-		empty_len * (size_t)(config->bar_size - fill);
-	char *text = malloc(total_len + 1);
-	if (text == NULL) {
+static void draw_bar(cairo_t *cairo, struct vlmx_config *config,
+		const struct vlmx_row *row, double x, double y, double bar_w,
+		double row_h) {
+	if (bar_w <= 0 || config->bar_height <= 0) {
 		return;
 	}
-	char *p = text;
-	for (int i = 0; i < fill; i++) {
-		memcpy(p, config->bar_fill_char, fill_len);
-		p += fill_len;
+	int max_volume = config->max_volume > 0 ? config->max_volume : 100;
+	double fraction = (double)row->volume / (double)max_volume;
+	if (fraction < 0) {
+		fraction = 0;
 	}
-	for (int i = fill; i < config->bar_size; i++) {
-		memcpy(p, config->bar_empty_char, empty_len);
-		p += empty_len;
+	if (fraction > 1) {
+		fraction = 1;
 	}
-	*p = '\0';
-	size_t fill_bytes = fill_len * (size_t)fill;
 
-	PangoLayout *layout = pango_layout_new(pango);
-	pango_layout_set_font_description(layout, config->font_desc);
-	pango_layout_set_text(layout, text, (int)total_len);
-	PangoAttrList *attrs = pango_attr_list_new();
-	if (fill_bytes > 0) {
-		PangoAttribute *fg = pango_attr_foreground_new(
-			color_channel16(fill_color, 24),
-			color_channel16(fill_color, 16),
-			color_channel16(fill_color, 8));
-		PangoAttribute *alpha = pango_attr_foreground_alpha_new(
-			color_alpha16(fill_color));
-		fg->start_index = 0;
-		fg->end_index = (guint)fill_bytes;
-		alpha->start_index = 0;
-		alpha->end_index = (guint)fill_bytes;
-		pango_attr_list_insert(attrs, fg);
-		pango_attr_list_insert(attrs, alpha);
-	}
-	if (total_len > fill_bytes) {
-		PangoAttribute *fg = pango_attr_foreground_new(
-			color_channel16(empty_color, 24),
-			color_channel16(empty_color, 16),
-			color_channel16(empty_color, 8));
-		PangoAttribute *alpha = pango_attr_foreground_alpha_new(
-			color_alpha16(empty_color));
-		fg->start_index = (guint)fill_bytes;
-		fg->end_index = (guint)total_len;
-		alpha->start_index = (guint)fill_bytes;
-		alpha->end_index = (guint)total_len;
-		pango_attr_list_insert(attrs, fg);
-		pango_attr_list_insert(attrs, alpha);
-	}
-	pango_layout_set_attributes(layout, attrs);
-	pango_attr_list_unref(attrs);
+	double h = config->bar_height;
+	double bar_y = y + (row_h - h) / 2.0;
+	double radius = h / 2.0;
+	struct vlmx_directional radii = {
+		.top = (int)lround(radius),
+		.right = (int)lround(radius),
+		.bottom = (int)lround(radius),
+		.left = (int)lround(radius),
+	};
 
-	int layout_w = 0, layout_h = 0;
-	pango_layout_get_pixel_size(layout, &layout_w, &layout_h);
-	if (bar_w > 0 && layout_w > bar_w) {
-		cairo_save(cairo);
-		cairo_rectangle(cairo, x, y - 2, bar_w, layout_h + 4);
-		cairo_clip(cairo);
-		cairo_move_to(cairo, x, y);
-		pango_cairo_show_layout(cairo, layout);
-		cairo_restore(cairo);
-	} else {
-		cairo_move_to(cairo, x, y);
-		pango_cairo_show_layout(cairo, layout);
+	rounded_rect(cairo, x, bar_y, bar_w, h, radii);
+	set_source_color(cairo, config->bar_empty_color);
+	cairo_fill(cairo);
+
+	double fill_w = bar_w * fraction;
+	if (fill_w <= 0) {
+		return;
 	}
-	g_object_unref(layout);
-	free(text);
+	double fill_radius = fill_w < h ? fill_w / 2.0 : radius;
+	struct vlmx_directional fill_radii = {
+		.top = (int)lround(fill_radius),
+		.right = (int)lround(fill_radius),
+		.bottom = (int)lround(fill_radius),
+		.left = (int)lround(fill_radius),
+	};
+	rounded_rect(cairo, x, bar_y, fill_w, h, fill_radii);
+	set_source_color(cairo, row->mute ? config->muted_color :
+		config->bar_fill_color);
+	cairo_fill(cairo);
 }
 
 static bool row_selected(const struct vlmx_state *state,
@@ -479,7 +431,8 @@ void render_panel(struct vlmx_surface *surface) {
 		if (message) {
 			continue;
 		}
-		draw_bar(cairo, pango, config, row, row->bar_x, y, row->bar_w);
+		draw_bar(cairo, config, row, row->bar_x, y, row->bar_w,
+			layout->line_h);
 
 		char percent[64];
 		if (row->mute) {

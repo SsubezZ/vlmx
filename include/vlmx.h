@@ -161,6 +161,14 @@ struct vlmx_state {
 	struct vlmx_key press_mute_key;
 	bool dragging;
 
+	uint32_t pressed_key;
+	bool pressed_key_valid;
+	bool repeat_active;
+	uint64_t repeat_next_ms;
+	int repeat_delay_ms;
+	int repeat_rate_ms;
+	bool repeat_shift;
+
 	double scroll_accum;
 	double volume_accum;
 	int scroll_offset;
@@ -175,8 +183,12 @@ bool state_sync_rows(struct vlmx_state *state);
 void state_panel_content_changed(struct vlmx_state *state);
 void state_show(struct vlmx_state *state);
 void state_hide(struct vlmx_state *state);
-void state_toggle(struct vlmx_state *state);
+void state_request_exit(struct vlmx_state *state);
 void state_reload_config(struct vlmx_state *state);
+void state_handle_key(struct vlmx_state *state, uint32_t key, bool pressed,
+	bool shift);
+void state_set_repeat_info(struct vlmx_state *state, int rate, int delay);
+void state_repeat_stop(struct vlmx_state *state);
 void state_set_row_volume(struct vlmx_state *state, size_t row_idx, int volume);
 void state_adjust_row_volume(struct vlmx_state *state, size_t row_idx, int delta);
 void state_toggle_row_mute(struct vlmx_state *state, size_t row_idx);

@@ -6,7 +6,7 @@ vlmx - Wayland layer-shell volume mixer
 
 # SYNOPSIS
 
-*vlmx* [_COMMAND_]
+*vlmx* [_OPTIONS_]
 
 # DESCRIPTION
 
@@ -14,34 +14,14 @@ vlmx - Wayland layer-shell volume mixer
 *wlr-layer-shell*. It shows the default output (sink), one row per application
 playback stream, and the default input (source).
 
-With no arguments, *vlmx toggle* is run. The first *show* or *toggle* starts a
-background daemon automatically if none is running.
+*vlmx* is a one-shot process. Running *vlmx* opens the mixer on an ephemeral
+layer surface; running *vlmx* again while it is open sends a close request to
+the running instance over its Unix socket and exits. The mixer process exits
+when the overlay is dismissed with Escape, by clicking the backdrop, when the
+compositor closes the layer surface, or when it receives *SIGINT*,
+*SIGTERM*, or *SIGQUIT*.
 
-# COMMANDS
-
-*toggle*
-	Show the mixer if it is hidden, or hide it if it is visible. This is the
-	default command.
-
-*show*
-	Show the mixer, starting the daemon if needed.
-
-*hide*
-	Hide the mixer. Succeeds silently when no daemon is running.
-
-*reload*
-	Reload the configuration file in a running daemon.
-
-*status*
-	Print whether the mixer is *visible*, *hidden*, or *not running*. Exits
-	non-zero when the daemon is not running.
-
-*quit*
-	Stop the daemon. Succeeds silently when no daemon is running.
-
-*daemon*
-	Run the daemon in the foreground. This is useful for debugging and for
-	service managers.
+# OPTIONS
 
 *-h*, *--help*
 	Show usage information.
@@ -67,7 +47,7 @@ background daemon automatically if none is running.
 	Reload the configuration file.
 
 *SIGINT*, *SIGTERM*, *SIGQUIT*
-	Stop the daemon.
+	Close the mixer and exit.
 
 # FILES
 
@@ -77,7 +57,8 @@ background daemon automatically if none is running.
 	not exist.
 
 *$XDG_RUNTIME_DIR/vlmx.sock*
-	Unix socket used to control a running daemon.
+	Unix socket bound while the mixer is open. A second *vlmx* invocation
+	uses it to close the open mixer.
 
 # SEE ALSO
 

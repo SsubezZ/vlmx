@@ -104,20 +104,15 @@ ignored. Values may be surrounded by whitespace.
 
 # MIXER
 
-*bar-size*=_n_
-	Number of bar cells.
+*bar-width*=_px_
+	Width of the volume bar in pixels.
 
-	Default: 19
+	Default: 180
 
-*bar-fill-char*=_text_
-	Character(s) used for filled bar cells.
+*bar-height*=_px_
+	Height of the volume bar in pixels.
 
-	Default: 0
-
-*bar-empty-char*=_text_
-	Character(s) used for empty bar cells.
-
-	Default: -
+	Default: 10
 
 *label-width*=_n_
 	Width of the label column in character cells. Longer labels are
@@ -167,10 +162,11 @@ ignored. Values may be surrounded by whitespace.
 	Default: 40
 
 *max-volume*=_percent_
-	Maximum volume allowed when adjusting a row. Dragging the bar itself
-	maps to 0-100%.
+	Maximum volume allowed when adjusting a row. The bar fill shows
+	volume / max-volume clamped to 0-100%, and dragging the bar maps across
+	0..max-volume.
 
-	Default: 200
+	Default: 100
 
 *close-on-click-outside*=_0|1_
 	Create a full-screen backdrop and hide the mixer when it is clicked.
@@ -238,15 +234,16 @@ bottom-left.
 
 # CONTROLS
 
-- Left click or drag on a bar: set the row's volume.
+- Left click or drag on a bar: set the row's volume across 0..*max-volume*.
 - Left click on the percentage column: toggle mute.
 - Middle click on a row: toggle mute.
 - Mouse wheel over a bar or percentage: adjust that row's volume.
 - Mouse wheel elsewhere: scroll the list.
-- Up/Down: select a row. Left/Right: adjust volume (hold Shift for 1% steps).
-  *m*: toggle mute on the selected row. Page Up/Page Down: scroll.
+- Up/Down: select a row. Left/Right: adjust volume (hold Shift for 1%
+  steps). *m*: toggle mute on the selected row. Page Up/Page Down: scroll.
   Home/End: scroll to top/bottom.
-- Escape or left click on the backdrop: hide the mixer.
+- Holding an arrow key or Page Up/Page Down repeats the action.
+- Escape or left click on the backdrop: dismiss the mixer and exit.
 
 # EXAMPLES
 
@@ -265,12 +262,11 @@ bottom-left.
 
 	sink-label=VOLUME
 	source-label=Microphone
-	bar-size=19
-	bar-fill-char=0
-	bar-empty-char=-
+	bar-width=180
+	bar-height=10
 	label-width=15
 	volume-step=5
-	max-volume=200
+	max-volume=100
 	percent-suffix=
 	anchor=center
 	close-on-click-outside=1

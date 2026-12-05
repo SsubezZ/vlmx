@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <linux/input-event-codes.h>
+
 #include "vlmx.h"
 
 static int clamp_int(int value, int min, int max) {
@@ -26,6 +28,18 @@ void state_init(struct vlmx_state *state) {
 		1, 1);
 	state->scratch_cairo = cairo_create(state->scratch_surface);
 	state->scratch_pango = pango_cairo_create_context(state->scratch_cairo);
+	state->repeat_delay_ms = 400;
+	state->repeat_rate_ms = 40;
+}
+
+void state_request_exit(struct vlmx_state *state) {
+	state->running = false;
+	state_repeat_stop(state);
+}
+
+void state_repeat_stop(struct vlmx_state *state) {
+	state->pressed_key_valid = false;
+	state->repeat_active = false;
 }
 
 void state_finish(struct vlmx_state *state) {
@@ -368,6 +382,7 @@ static void reset_pointer_state(struct vlmx_state *state) {
 	state->scroll_accum = 0;
 	state->volume_accum = 0;
 	state->scroll_offset = 0;
+	state_repeat_stop(state);
 }
 
 void state_show(struct vlmx_state *state) {
@@ -400,14 +415,6 @@ void state_hide(struct vlmx_state *state) {
 		surface_destroy(panel);
 	}
 	reset_pointer_state(state);
-}
-
-void state_toggle(struct vlmx_state *state) {
-	if (state->visible) {
-		state_hide(state);
-	} else {
-		state_show(state);
-	}
 }
 
 void state_reload_config(struct vlmx_state *state) {
@@ -603,6 +610,105 @@ void state_toggle_selected_mute(struct vlmx_state *state) {
 	state_toggle_row_mute(state, (size_t)idx);
 }
 
+static bool key_repeats(uint32_t key) {
+	switch (key) {
+	case KEY_UP:
+	case KEY_DOWN:
+	case KEY_LEFT:
+	case KEY_RIGHT:
+	case KEY_PAGEUP:
+	case KEY_PAGEDOWN:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static void perform_key_action(struct vlmx_state *state, uint32_t key,
+		bool shift) {
+	switch (key) {
+	case KEY_ESC:
+		state_request_exit(state);
+		break;
+	case KEY_UP:
+		state_select_step(state, -1);
+		break;
+	case KEY_DOWN:
+		state_select_step(state, 1);
+		break;
+	case KEY_LEFT:
+		state_adjust_selected(state, -1, shift);
+		break;
+	case KEY_RIGHT:
+		state_adjust_selected(state, 1, shift);
+		break;
+	case KEY_M:
+		state_toggle_selected_mute(state);
+		break;
+	case KEY_PAGEUP:
+		state_scroll(state, -state->config.scroll_step);
+		break;
+	case KEY_PAGEDOWN:
+		state_scroll(state, state->config.scroll_step);
+		break;
+	case KEY_HOME:
+		state->scroll_offset = 0;
+		state_mark_panel_dirty(state);
+		break;
+	case KEY_END:
+		if (state->panel != NULL && state->panel->configured) {
+			layout_rows(state, state->scratch_pango, state->panel->width,
+				state->panel->height);
+			state->scroll_offset = state->layout.scroll_max;
+			state_mark_panel_dirty(state);
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+void state_handle_key(struct vlmx_state *state, uint32_t key, bool pressed,
+		bool shift) {
+	if (pressed) {
+		if (!state->visible) {
+			return;
+		}
+		// Ignore compositor repeat events; the client-side timer below
+		// handles held keys.
+		if (state->pressed_key_valid && state->pressed_key == key) {
+			return;
+		}
+		state->pressed_key = key;
+		state->pressed_key_valid = true;
+		state->repeat_shift = shift;
+		perform_key_action(state, key, shift);
+		if (state->running && key_repeats(key)) {
+			state->repeat_active = true;
+			state->repeat_next_ms = vlmx_now_ms() +
+				(uint64_t)state->repeat_delay_ms;
+		} else {
+			state->repeat_active = false;
+		}
+	} else if (state->pressed_key_valid && state->pressed_key == key) {
+		state->pressed_key_valid = false;
+		state->repeat_active = false;
+	}
+}
+
+void state_set_repeat_info(struct vlmx_state *state, int rate, int delay) {
+	if (delay > 0) {
+		state->repeat_delay_ms = delay;
+	}
+	if (rate > 0) {
+		int rate_ms = 1000 / rate;
+		if (rate_ms < 1) {
+			rate_ms = 1;
+		}
+		state->repeat_rate_ms = rate_ms;
+	}
+}
+
 void state_scroll(struct vlmx_state *state, double amount) {
 	struct vlmx_surface *panel = state->panel;
 	if (panel == NULL || !panel->configured) {
@@ -619,19 +725,36 @@ void state_scroll(struct vlmx_state *state, double amount) {
 }
 
 int state_next_timeout_ms(struct vlmx_state *state) {
-	uint64_t now = vlmx_now_ms();
+	int timeout = -1;
+	if (state->repeat_active) {
+		uint64_t now = vlmx_now_ms();
+		timeout = state->repeat_next_ms > now ?
+			(int)(state->repeat_next_ms - now) : 0;
+	}
 	for (size_t i = 0; i < VLMX_MAX_OVERRIDES; i++) {
 		struct vlmx_override *ov = &state->overrides[i];
 		if (ov->key.valid && (ov->has_volume || ov->has_mute)) {
-			(void)now;
-			return 100;
+			if (timeout < 0 || timeout > 100) {
+				timeout = 100;
+			}
+			break;
 		}
 	}
-	return -1;
+	return timeout;
 }
 
 void state_tick(struct vlmx_state *state) {
 	uint64_t now = vlmx_now_ms();
+	if (state->repeat_active && now >= state->repeat_next_ms) {
+		perform_key_action(state, state->pressed_key,
+			state->repeat_shift);
+		if (!state->running) {
+			state_repeat_stop(state);
+		} else {
+			state->repeat_next_ms = now + state->repeat_rate_ms;
+		}
+	}
+
 	bool removed = false;
 	prune_overrides(state, now, &removed);
 	if (removed) {

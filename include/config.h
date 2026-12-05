@@ -30,9 +30,8 @@ struct vlmx_config {
 	uint32_t selected_color;
 	uint32_t backdrop_color;
 
-	char *bar_fill_char;
-	char *bar_empty_char;
-	int bar_size;
+	int bar_width;
+	int bar_height;
 	int label_width;
 	int row_spacing;
 	int section_spacing;
