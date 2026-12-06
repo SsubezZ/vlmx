@@ -385,6 +385,20 @@ static void reset_pointer_state(struct vlmx_state *state) {
 	state_repeat_stop(state);
 }
 
+static void select_initial_row(struct vlmx_state *state) {
+	for (size_t i = 0; i < state->row_count; i++) {
+		struct vlmx_row *row = &state->rows[i];
+		if (row->kind == VL_ROW_MESSAGE) {
+			continue;
+		}
+		struct vlmx_key key = {.kind = row->kind, .index = row->index,
+			.valid = true};
+		state->hovered = key;
+		state->selected = key;
+		return;
+	}
+}
+
 void state_show(struct vlmx_state *state) {
 	if (state->visible) {
 		return;
@@ -392,6 +406,7 @@ void state_show(struct vlmx_state *state) {
 	state->visible = true;
 	reset_pointer_state(state);
 	state_sync_rows(state);
+	select_initial_row(state);
 	if (state->config.close_on_click_outside) {
 		surface_create_backdrop(state);
 	}

@@ -227,29 +227,32 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 
 static void draw_label(cairo_t *cairo, PangoContext *pango,
 		struct vlmx_config *config, const char *text, double x, double y,
-		double width, uint32_t color) {
+		double width, double row_h, uint32_t color) {
 	PangoLayout *layout = pango_layout_new(pango);
 	pango_layout_set_font_description(layout, config->font_desc);
 	pango_layout_set_text(layout, text, -1);
 	pango_layout_set_width(layout, (int)(width * PANGO_SCALE));
 	pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
 	pango_layout_set_single_paragraph_mode(layout, TRUE);
+	int text_w = 0, text_h = 0;
+	pango_layout_get_pixel_size(layout, &text_w, &text_h);
 	set_source_color(cairo, color);
-	cairo_move_to(cairo, x, y);
+	cairo_move_to(cairo, x, y + (row_h - text_h) / 2.0);
 	pango_cairo_show_layout(cairo, layout);
 	g_object_unref(layout);
 }
 
 static void draw_percent(cairo_t *cairo, PangoContext *pango,
 		struct vlmx_config *config, const char *text, double column_x,
-		double column_w, double y, uint32_t color) {
+		double column_w, double y, double row_h, uint32_t color) {
 	PangoLayout *layout = pango_layout_new(pango);
 	pango_layout_set_font_description(layout, config->font_desc);
 	pango_layout_set_text(layout, text, -1);
 	int text_w = 0, text_h = 0;
 	pango_layout_get_pixel_size(layout, &text_w, &text_h);
 	set_source_color(cairo, color);
-	cairo_move_to(cairo, column_x + column_w - text_w, y);
+	cairo_move_to(cairo, column_x + column_w - text_w,
+		y + (row_h - text_h) / 2.0);
 	pango_cairo_show_layout(cairo, layout);
 	g_object_unref(layout);
 }
@@ -271,7 +274,12 @@ static void draw_bar(cairo_t *cairo, struct vlmx_config *config,
 
 	double h = config->bar_height;
 	double bar_y = y + (row_h - h) / 2.0;
-	double radius = h / 2.0;
+	double max_radius = h / 2.0;
+	double radius = config->bar_radius < max_radius ?
+		config->bar_radius : max_radius;
+	if (radius < 0) {
+		radius = 0;
+	}
 	struct vlmx_directional radii = {
 		.top = (int)lround(radius),
 		.right = (int)lround(radius),
@@ -287,7 +295,10 @@ static void draw_bar(cairo_t *cairo, struct vlmx_config *config,
 	if (fill_w <= 0) {
 		return;
 	}
-	double fill_radius = fill_w < h ? fill_w / 2.0 : radius;
+	double fill_radius = radius;
+	if (fill_radius > fill_w / 2.0) {
+		fill_radius = fill_w / 2.0;
+	}
 	struct vlmx_directional fill_radii = {
 		.top = (int)lround(fill_radius),
 		.right = (int)lround(fill_radius),
@@ -427,12 +438,12 @@ void render_panel(struct vlmx_surface *surface) {
 		uint32_t text_color = (row->mute || message) ?
 			config->muted_color : config->text_color;
 		draw_label(cairo, pango, config, row->label, layout->inner_x, y,
-			layout->label_col_w, text_color);
+			layout->label_col_w, row->height, text_color);
 		if (message) {
 			continue;
 		}
 		draw_bar(cairo, config, row, row->bar_x, y, row->bar_w,
-			layout->line_h);
+			row->height);
 
 		char percent[64];
 		if (row->mute) {
@@ -443,7 +454,7 @@ void render_panel(struct vlmx_surface *surface) {
 				config->percent_suffix);
 		}
 		draw_percent(cairo, pango, config, percent, row->percent_x,
-			row->percent_w, y, text_color);
+			row->percent_w, y, row->height, text_color);
 	}
 
 	cairo_restore(cairo);
