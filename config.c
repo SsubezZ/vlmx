@@ -195,14 +195,14 @@ void config_init_defaults(struct vlmx_config *config) {
 	config->border_size = 1;
 	config->border_radius = (struct vlmx_directional){8, 8, 8, 8};
 
-	config->background_color = 0x1D2021F2;
-	config->border_color = 0x504945FF;
-	config->text_color = 0xEBDBB2FF;
-	config->bar_fill_color = 0xFABD2FFF;
-	config->bar_empty_color = 0x504945FF;
-	config->muted_color = 0x7C6F64FF;
-	config->hover_color = 0xFFFFFF14;
-	config->selected_color = 0xFFFFFF24;
+	config->background_color = 0x222B30F2;
+	config->border_color = 0x3E474CFF;
+	config->text_color = 0xBDE6FBFF;
+	config->bar_fill_color = 0xADD3E7FF;
+	config->bar_empty_color = 0x1D262BFF;
+	config->muted_color = 0x718A96FF;
+	config->hover_color = 0xADD3E726;
+	config->selected_color = 0xADD3E740;
 	config->backdrop_color = 0x00000080;
 
 	config->bar_width = 180;
