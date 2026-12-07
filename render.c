@@ -63,25 +63,23 @@ static int measure_digits(int value) {
 	return digits;
 }
 
+static int row_group(enum vlmx_row_kind kind) {
+	switch (kind) {
+	case VL_ROW_SINK:
+	case VL_ROW_STREAM:
+		return 0;
+	case VL_ROW_SOURCE:
+		return 1;
+	default:
+		return 2;
+	}
+}
+
 static int count_sections(const struct vlmx_state *state) {
 	int sections = 0;
 	int prev_group = -1;
 	for (size_t i = 0; i < state->row_count; i++) {
-		int group;
-		switch (state->rows[i].kind) {
-		case VL_ROW_SINK:
-			group = 0;
-			break;
-		case VL_ROW_STREAM:
-			group = 1;
-			break;
-		case VL_ROW_SOURCE:
-			group = 2;
-			break;
-		default:
-			group = 3;
-			break;
-		}
+		int group = row_group(state->rows[i].kind);
 		if (group != prev_group) {
 			sections++;
 			prev_group = group;
@@ -205,21 +203,7 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 	int prev_group = -1;
 	for (size_t i = 0; i < state->row_count; i++) {
 		struct vlmx_row *row = &state->rows[i];
-		int group;
-		switch (row->kind) {
-		case VL_ROW_SINK:
-			group = 0;
-			break;
-		case VL_ROW_STREAM:
-			group = 1;
-			break;
-		case VL_ROW_SOURCE:
-			group = 2;
-			break;
-		default:
-			group = 3;
-			break;
-		}
+		int group = row_group(row->kind);
 		if (prev_group >= 0) {
 			y += group != prev_group ?
 				config->section_spacing : config->row_spacing;
