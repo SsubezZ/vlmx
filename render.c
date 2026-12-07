@@ -307,8 +307,8 @@ static void draw_bar(cairo_t *cairo, struct vlmx_config *config,
 		return;
 	}
 	double fill_radius = radius;
-	if (fill_radius > fill_w / 2.0) {
-		fill_radius = fill_w / 2.0;
+	if (fill_radius > fill_w / 4.0) {
+		fill_radius = fill_w / 4.0;
 	}
 	struct vlmx_directional fill_radii = {
 		.top = (int)lround(fill_radius),
