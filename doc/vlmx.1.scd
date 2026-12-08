@@ -12,7 +12,7 @@ vlmx - Wayland layer-shell volume mixer
 
 *vlmx* is a small overlay volume mixer for Wayland compositors that support
 *wlr-layer-shell*. It shows the default output (sink), one row per application
-playback stream, and the default input (source).
+playback stream, the default input (source), and one row per recording stream.
 
 *vlmx* is a one-shot process. Running *vlmx* opens the mixer on an ephemeral
 layer surface; running *vlmx* again while it is open sends a close request to

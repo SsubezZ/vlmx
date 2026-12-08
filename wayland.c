@@ -554,7 +554,7 @@ static void apply_drag(struct vlmx_state *state, struct vlmx_seat *seat) {
 	double fraction = (seat->pointer.x - row->bar_x) / row->bar_w;
 	if (fraction < 0) fraction = 0;
 	if (fraction > 1) fraction = 1;
-	int max_drag = state->config.max_volume;
+	int max_drag = config_max_volume_for_kind(&state->config, row->kind);
 	if (max_drag < 1) {
 		max_drag = 1;
 	}

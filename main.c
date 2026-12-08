@@ -44,7 +44,8 @@ static void wait_for_initial_audio(struct vlmx_state *state) {
 		audio_snapshot(state->audio, &snapshot);
 		bool have_data = snapshot.ready &&
 			(snapshot.sink.present || snapshot.source.present ||
-			 snapshot.stream_count > 0);
+			 snapshot.stream_count > 0 ||
+			 snapshot.source_stream_count > 0);
 		audio_snapshot_free(&snapshot);
 		if (have_data) {
 			return;

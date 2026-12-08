@@ -28,6 +28,9 @@ struct vlmx_audio {
 	struct vlmx_audio_stream *streams;
 	size_t stream_count;
 	size_t stream_capacity;
+	struct vlmx_audio_stream *source_streams;
+	size_t source_stream_count;
+	size_t source_stream_capacity;
 };
 
 static void audio_signal(struct vlmx_audio *audio) {
@@ -69,6 +72,10 @@ static void clear_model_locked(struct vlmx_audio *audio) {
 	audio->streams = NULL;
 	audio->stream_count = 0;
 	audio->stream_capacity = 0;
+	free(audio->source_streams);
+	audio->source_streams = NULL;
+	audio->source_stream_count = 0;
+	audio->source_stream_capacity = 0;
 	audio->has_sink = false;
 	audio->has_source = false;
 	memset(&audio->sink, 0, sizeof(audio->sink));
@@ -177,24 +184,24 @@ static void request_source_info_locked(struct vlmx_audio *audio) {
 		audio->default_source_name, source_info_cb, audio);
 }
 
-static void stream_label(const pa_sink_input_info *info, char *out,
-		size_t out_size) {
+static void proplist_label(const pa_proplist *proplist, uint32_t index,
+		char *out, size_t out_size) {
 	const char *label = NULL;
-	if (info->proplist != NULL) {
-		label = pa_proplist_gets(info->proplist, PA_PROP_APPLICATION_NAME);
+	if (proplist != NULL) {
+		label = pa_proplist_gets(proplist, PA_PROP_APPLICATION_NAME);
 		if (label == NULL || label[0] == '\0') {
-			label = pa_proplist_gets(info->proplist, PA_PROP_MEDIA_NAME);
+			label = pa_proplist_gets(proplist, PA_PROP_MEDIA_NAME);
 		}
 		if (label == NULL || label[0] == '\0') {
-			label = pa_proplist_gets(info->proplist,
+			label = pa_proplist_gets(proplist,
 				PA_PROP_APPLICATION_PROCESS_BINARY);
 		}
 		if (label == NULL || label[0] == '\0') {
-			label = pa_proplist_gets(info->proplist, PA_PROP_APPLICATION_ID);
+			label = pa_proplist_gets(proplist, PA_PROP_APPLICATION_ID);
 		}
 	}
 	if (label == NULL || label[0] == '\0') {
-		snprintf(out, out_size, "Stream %u", info->index);
+		snprintf(out, out_size, "Stream %u", index);
 		return;
 	}
 	snprintf(out, out_size, "%s", label);
@@ -229,7 +236,8 @@ static void upsert_stream_locked(struct vlmx_audio *audio,
 		memset(stream, 0, sizeof(*stream));
 		stream->index = info->index;
 	}
-	stream_label(info, stream->label, sizeof(stream->label));
+	proplist_label(info->proplist, info->index, stream->label,
+		sizeof(stream->label));
 	stream->channels = info->volume.channels > 0 ?
 		info->volume.channels : 1;
 	stream->volume = cvolume_percent(&info->volume);
@@ -247,6 +255,82 @@ static void remove_stream_locked(struct vlmx_audio *audio, uint32_t index) {
 			audio->stream_count--;
 			return;
 		}
+	}
+}
+
+static struct vlmx_audio_stream *find_source_stream_locked(
+		struct vlmx_audio *audio, uint32_t index) {
+	for (size_t i = 0; i < audio->source_stream_count; i++) {
+		if (audio->source_streams[i].index == index) {
+			return &audio->source_streams[i];
+		}
+	}
+	return NULL;
+}
+
+static void upsert_source_stream_locked(struct vlmx_audio *audio,
+		const pa_source_output_info *info) {
+	struct vlmx_audio_stream *stream =
+		find_source_stream_locked(audio, info->index);
+	if (stream == NULL) {
+		if (audio->source_stream_count == audio->source_stream_capacity) {
+			size_t new_cap = audio->source_stream_capacity == 0 ?
+				8 : audio->source_stream_capacity * 2;
+			struct vlmx_audio_stream *new_streams =
+				realloc(audio->source_streams,
+					new_cap * sizeof(*new_streams));
+			if (new_streams == NULL) {
+				return;
+			}
+			audio->source_streams = new_streams;
+			audio->source_stream_capacity = new_cap;
+		}
+		stream = &audio->source_streams[audio->source_stream_count++];
+		memset(stream, 0, sizeof(*stream));
+		stream->index = info->index;
+	}
+	proplist_label(info->proplist, info->index, stream->label,
+		sizeof(stream->label));
+	stream->channels = info->volume.channels > 0 ?
+		info->volume.channels : 1;
+	stream->volume = cvolume_percent(&info->volume);
+	stream->mute = info->mute;
+}
+
+static void remove_source_stream_locked(struct vlmx_audio *audio,
+		uint32_t index) {
+	for (size_t i = 0; i < audio->source_stream_count; i++) {
+		if (audio->source_streams[i].index == index) {
+			if (i + 1 < audio->source_stream_count) {
+				memmove(&audio->source_streams[i],
+					&audio->source_streams[i + 1],
+					(audio->source_stream_count - i - 1) *
+					sizeof(*audio->source_streams));
+			}
+			audio->source_stream_count--;
+			return;
+		}
+	}
+}
+
+static void source_output_info_cb(pa_context *context,
+		const pa_source_output_info *info, int eol, void *userdata) {
+	struct vlmx_audio *audio = userdata;
+	if (info == NULL) {
+		return;
+	}
+	upsert_source_stream_locked(audio, info);
+	audio_signal(audio);
+}
+
+static void source_output_list_cb(pa_context *context,
+		const pa_source_output_info *info, int eol, void *userdata) {
+	struct vlmx_audio *audio = userdata;
+	if (info != NULL) {
+		upsert_source_stream_locked(audio, info);
+	}
+	if (eol) {
+		audio_signal(audio);
 	}
 }
 
@@ -295,6 +379,15 @@ static void subscribe_cb(pa_context *context, pa_subscription_event_type_t t,
 				sink_input_info_cb, audio);
 		}
 		break;
+	case PA_SUBSCRIPTION_EVENT_SOURCE_OUTPUT:
+		if (type == PA_SUBSCRIPTION_EVENT_REMOVE) {
+			remove_source_stream_locked(audio, index);
+			audio_signal(audio);
+		} else {
+			pa_context_get_source_output_info(audio->context, index,
+				source_output_info_cb, audio);
+		}
+		break;
 	default:
 		break;
 	}
@@ -313,11 +406,14 @@ static void context_state_cb(pa_context *context, void *userdata) {
 			PA_SUBSCRIPTION_MASK_SERVER |
 			PA_SUBSCRIPTION_MASK_SINK |
 			PA_SUBSCRIPTION_MASK_SOURCE |
-			PA_SUBSCRIPTION_MASK_SINK_INPUT,
+			PA_SUBSCRIPTION_MASK_SINK_INPUT |
+			PA_SUBSCRIPTION_MASK_SOURCE_OUTPUT,
 			NULL, NULL);
 		pa_context_get_server_info(context, server_info_cb, audio);
 		pa_context_get_sink_input_info_list(context, sink_input_list_cb,
 			audio);
+		pa_context_get_source_output_info_list(context,
+			source_output_list_cb, audio);
 		audio_signal(audio);
 		break;
 	case PA_CONTEXT_FAILED:
@@ -411,6 +507,7 @@ void audio_destroy(struct vlmx_audio *audio) {
 		pa_threaded_mainloop_free(audio->mainloop);
 	} else {
 		free(audio->streams);
+		free(audio->source_streams);
 	}
 	if (audio->wake_fd >= 0) {
 		close(audio->wake_fd);
@@ -496,6 +593,19 @@ bool audio_snapshot(struct vlmx_audio *audio,
 				snapshot->stream_count = audio->stream_count;
 			}
 		}
+		if (audio->source_stream_count > 0) {
+			snapshot->source_streams = malloc(
+				audio->source_stream_count *
+				sizeof(*snapshot->source_streams));
+			if (snapshot->source_streams != NULL) {
+				memcpy(snapshot->source_streams,
+					audio->source_streams,
+					audio->source_stream_count *
+					sizeof(*snapshot->source_streams));
+				snapshot->source_stream_count =
+					audio->source_stream_count;
+			}
+		}
 	}
 	pa_threaded_mainloop_unlock(audio->mainloop);
 	return true;
@@ -505,6 +615,9 @@ void audio_snapshot_free(struct vlmx_audio_snapshot *snapshot) {
 	free(snapshot->streams);
 	snapshot->streams = NULL;
 	snapshot->stream_count = 0;
+	free(snapshot->source_streams);
+	snapshot->source_streams = NULL;
+	snapshot->source_stream_count = 0;
 }
 
 void audio_set_volume(struct vlmx_audio *audio, enum vlmx_row_kind kind,
@@ -541,6 +654,15 @@ void audio_set_volume(struct vlmx_audio *audio, enum vlmx_row_kind kind,
 			pa_context_set_sink_input_volume(audio->context, index, &volume,
 				NULL, NULL);
 		}
+	} else if (kind == VL_ROW_SOURCE_STREAM) {
+		struct vlmx_audio_stream *stream =
+			find_source_stream_locked(audio, index);
+		if (stream != NULL) {
+			int channels = stream->channels > 0 ? stream->channels : 1;
+			pa_cvolume_set(&volume, channels, value);
+			pa_context_set_source_output_volume(audio->context, index,
+				&volume, NULL, NULL);
+		}
 	}
 	pa_threaded_mainloop_unlock(audio->mainloop);
 }
@@ -567,6 +689,11 @@ void audio_set_mute(struct vlmx_audio *audio, enum vlmx_row_kind kind,
 		if (find_stream_locked(audio, index) != NULL) {
 			pa_context_set_sink_input_mute(audio->context, index, mute,
 				NULL, NULL);
+		}
+	} else if (kind == VL_ROW_SOURCE_STREAM) {
+		if (find_source_stream_locked(audio, index) != NULL) {
+			pa_context_set_source_output_mute(audio->context, index,
+				mute, NULL, NULL);
 		}
 	}
 	pa_threaded_mainloop_unlock(audio->mainloop);

@@ -12,6 +12,7 @@ enum vlmx_row_kind {
 	VL_ROW_SINK,
 	VL_ROW_STREAM,
 	VL_ROW_SOURCE,
+	VL_ROW_SOURCE_STREAM,
 	VL_ROW_MESSAGE,
 };
 
@@ -62,6 +63,8 @@ struct vlmx_audio_snapshot {
 	struct vlmx_audio_device source;
 	struct vlmx_audio_stream *streams;
 	size_t stream_count;
+	struct vlmx_audio_stream *source_streams;
+	size_t source_stream_count;
 };
 
 #endif

@@ -138,8 +138,8 @@ ignored. Values may be surrounded by whitespace.
 	Default: 2
 
 *section-spacing*=_px_
-	Vertical spacing between the playback rows (default sink and streams)
-	and the default source (microphone) section.
+	Vertical spacing between the playback rows (default sink and playback
+	streams) and the capture rows (default source and recording streams).
 
 	Default: 10
 
@@ -174,12 +174,30 @@ ignored. Values may be surrounded by whitespace.
 
 	Default: 40
 
-*max-volume*=_percent_
-	Maximum volume allowed when adjusting a row. The bar fill shows
-	volume / max-volume clamped to 0-100%, and dragging the bar maps across
-	0..max-volume.
+*max-volume-sink*=_percent_
+	Maximum volume allowed for the default sink row.
 
 	Default: 100
+
+*max-volume-streams*=_percent_
+	Maximum volume allowed for application playback streams.
+
+	Default: 100
+
+*max-volume-source*=_percent_
+	Maximum volume allowed for the default source row.
+
+	Default: 100
+
+*max-volume-source-streams*=_percent_
+	Maximum volume allowed for recording streams.
+
+	Default: 100
+
+	The bar fill shows volume divided by the max-volume setting for the row's
+	category, clamped to 0-100%, and dragging the bar maps across the full
+	range up to that category's limit. Wheel and keyboard adjustments clamp
+	at the same per-category limit.
 
 *close-on-click-outside*=_0|1_
 	Create a full-screen backdrop and hide the mixer when it is clicked.
@@ -200,6 +218,11 @@ ignored. Values may be surrounded by whitespace.
 
 *show-source*=_0|1_
 	Show the default source (microphone) row.
+
+	Default: 1
+
+*show-source-streams*=_0|1_
+	Show recording streams (source outputs).
 
 	Default: 1
 
@@ -247,7 +270,8 @@ bottom-left.
 
 # CONTROLS
 
-- Left click or drag on a bar: set the row's volume across 0..*max-volume*.
+- Left click or drag on a bar: set the row's volume across 0..the limit
+  configured for that row's category.
 - Left click on the percentage column: toggle mute.
 - Middle click on a row: toggle mute.
 - Mouse wheel over a bar or percentage: adjust that row's volume.
@@ -281,7 +305,10 @@ bottom-left.
 	row-padding=0
 	label-width=15
 	volume-step=5
-	max-volume=100
+	max-volume-sink=100
+	max-volume-streams=100
+	max-volume-source=100
+	max-volume-source-streams=100
 	percent-suffix=
 	anchor=center
 	close-on-click-outside=1

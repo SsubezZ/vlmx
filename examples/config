@@ -40,13 +40,17 @@ sink-label=VOLUME
 source-label=Microphone
 volume-step=5
 scroll-step=40
-max-volume=100
+max-volume-sink=100
+max-volume-streams=100
+max-volume-source=100
+max-volume-source-streams=100
 
 # Behavior
 close-on-click-outside=1
 show-sink=1
 show-streams=1
 show-source=1
+show-source-streams=1
 wheel-adjusts-volume=1
 
 # Layout
