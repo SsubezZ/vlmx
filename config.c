@@ -198,12 +198,15 @@ void config_init_defaults(struct vlmx_config *config) {
 	config->background_color = 0x222B30F2;
 	config->border_color = 0x3E474CFF;
 	config->text_color = 0xBDE6FBFF;
+	config->row_background_color = 0x00000000;
+	config->row_text_color = 0xBDE6FBFF;
+	config->row_border_color = 0x00000000;
+	config->row_text_color_set = false;
 	config->bar_fill_color = 0xADD3E7FF;
 	config->bar_empty_color = 0x1D262BFF;
 	config->muted_color = 0x718A96FF;
 	config->hover_color = 0xADD3E726;
 	config->selected_color = 0xADD3E740;
-	config->backdrop_color = 0x00000080;
 
 	config->bar_width = 180;
 	config->bar_height = 8;
@@ -223,7 +226,6 @@ void config_init_defaults(struct vlmx_config *config) {
 	config->max_volume_sink = 100;
 	config->max_volume_streams = 100;
 	config->max_volume_source = 100;
-	config->max_volume_source_streams = 100;
 
 	config->close_on_click_outside = true;
 	config->show_sink = true;
@@ -285,6 +287,16 @@ static bool apply_option(struct vlmx_config *config, const char *name,
 		return parse_color(value, &config->border_color);
 	} else if (strcmp(name, "text-color") == 0) {
 		return parse_color(value, &config->text_color);
+	} else if (strcmp(name, "row-background-color") == 0) {
+		return parse_color(value, &config->row_background_color);
+	} else if (strcmp(name, "row-text-color") == 0) {
+		if (!parse_color(value, &config->row_text_color)) {
+			return false;
+		}
+		config->row_text_color_set = true;
+		return true;
+	} else if (strcmp(name, "row-border-color") == 0) {
+		return parse_color(value, &config->row_border_color);
 	} else if (strcmp(name, "bar-fill-color") == 0) {
 		return parse_color(value, &config->bar_fill_color);
 	} else if (strcmp(name, "bar-empty-color") == 0) {
@@ -295,8 +307,6 @@ static bool apply_option(struct vlmx_config *config, const char *name,
 		return parse_color(value, &config->hover_color);
 	} else if (strcmp(name, "selected-color") == 0) {
 		return parse_color(value, &config->selected_color);
-	} else if (strcmp(name, "backdrop-color") == 0) {
-		return parse_color(value, &config->backdrop_color);
 	} else if (strcmp(name, "bar-width") == 0) {
 		return parse_int_ge(value, &config->bar_width, 1, 10000);
 	} else if (strcmp(name, "bar-height") == 0) {
@@ -329,9 +339,6 @@ static bool apply_option(struct vlmx_config *config, const char *name,
 		return parse_int_ge(value, &config->max_volume_streams, 1, 1000);
 	} else if (strcmp(name, "max-volume-source") == 0) {
 		return parse_int_ge(value, &config->max_volume_source, 1, 1000);
-	} else if (strcmp(name, "max-volume-source-streams") == 0) {
-		return parse_int_ge(value, &config->max_volume_source_streams,
-			1, 1000);
 	} else if (strcmp(name, "close-on-click-outside") == 0) {
 		return parse_bool(value, &config->close_on_click_outside);
 	} else if (strcmp(name, "show-sink") == 0) {
@@ -511,13 +518,11 @@ int config_max_volume_for_kind(const struct vlmx_config *config,
 		value = config->max_volume_sink;
 		break;
 	case VL_ROW_STREAM:
+	case VL_ROW_SOURCE_STREAM:
 		value = config->max_volume_streams;
 		break;
 	case VL_ROW_SOURCE:
 		value = config->max_volume_source;
-		break;
-	case VL_ROW_SOURCE_STREAM:
-		value = config->max_volume_source_streams;
 		break;
 	case VL_ROW_MESSAGE:
 		break;

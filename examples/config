@@ -18,12 +18,14 @@ border-radius=6
 background-color=#222b30f2
 border-color=#3e474cff
 text-color=#bde6fbff
+row-background-color=#00000000
+row-text-color=#bde6fbff
+row-border-color=#00000000
 bar-fill-color=#add3e7ff
 bar-empty-color=#1d262bff
 muted-color=#718a96ff
 hover-color=#add3e726
 selected-color=#add3e740
-backdrop-color=#00000080
 
 # Mixer
 # Bar dimensions in pixels.
@@ -43,7 +45,6 @@ scroll-step=40
 max-volume-sink=100
 max-volume-streams=100
 max-volume-source=100
-max-volume-source-streams=100
 
 # Behavior
 close-on-click-outside=1

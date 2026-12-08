@@ -22,7 +22,7 @@ subscriptions.
 ## Features
 
 - One-shot rofi-style toggle: run `vlmx` to open, run it again to close
-- Centered overlay with a dimmed full-screen backdrop
+- Centered overlay with a transparent click-catching backdrop
 - Default sink, one row per playback stream, default source, and one row per
   recording stream
 - Continuous pixel-based Cairo volume bars and right-aligned percentages
@@ -93,11 +93,12 @@ commands. There is no systemd service to install.
 | Left click on the backdrop | Dismiss the mixer and exit |
 
 Volume limits are configured per row category with `max-volume-sink`,
-`max-volume-streams`, `max-volume-source`, and `max-volume-source-streams`;
-each defaults to 100. The bar fill shows `volume / max-volume-*` clamped to
-0-100%, dragging maps the bar across 0..`max-volume-*`, and wheel and keyboard
-adjustments clamp at that category's limit. The percentage column always
-shows the actual volume value; above the limit the bar stays full.
+`max-volume-streams`, and `max-volume-source`; each defaults to 100.
+`max-volume-streams` applies to both playback streams and recording streams.
+The bar fill shows `volume / max-volume-*` clamped to 0-100%, dragging maps
+the bar across 0..`max-volume-*`, and wheel and keyboard adjustments clamp at
+that category's limit. The percentage column always shows the actual volume
+value; above the limit the bar stays full.
 
 ## Configuration
 
@@ -121,10 +122,12 @@ border-radius=8
 background-color=#222b30f2
 border-color=#3e474cff
 text-color=#bde6fbff
+row-background-color=#00000000
+row-text-color=#bde6fbff
+row-border-color=#00000000
 bar-fill-color=#add3e7ff
 bar-empty-color=#1d262bff
 muted-color=#718a96ff
-backdrop-color=#00000080
 sink-label=VOLUME
 source-label=Microphone
 bar-width=180
@@ -136,7 +139,6 @@ volume-step=5
 max-volume-sink=100
 max-volume-streams=100
 max-volume-source=100
-max-volume-source-streams=100
 anchor=center
 close-on-click-outside=1
 ```
