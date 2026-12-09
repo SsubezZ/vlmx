@@ -86,8 +86,8 @@ ignored. Values may be surrounded by whitespace.
 	Default: #bde6fbff
 
 *row-border-color*=_color_
-	Color of the 1px border around interactive rows. Fully transparent
-	disables it.
+	Color of the border around interactive rows. Fully transparent disables
+	it.
 
 	Default: #00000000
 
@@ -102,8 +102,7 @@ ignored. Values may be surrounded by whitespace.
 	Default: #1d262bff
 
 *bar-border-color*=_color_
-	Color of the 1px border around volume bars. Fully transparent disables
-	it.
+	Color of the border around volume bars. Fully transparent disables it.
 
 	Default: #00000000
 
@@ -140,11 +139,21 @@ ignored. Values may be surrounded by whitespace.
 
 	Default: 2
 
+*bar-border-size*=_px_
+	Thickness of the border around volume bars. Set to 0 to disable it.
+
+	Default: 1
+
 *row-padding*=_directional_
 	Padding inside each interactive row, between the row highlight and its
 	label, bar and percentage. See *DIRECTIONAL VALUES*.
 
 	Default: 0
+
+*row-border-size*=_px_
+	Thickness of the border around interactive rows. Set to 0 to disable it.
+
+	Default: 1
 
 *label-width*=_n_
 	Width of the label column in character cells. Longer labels are
@@ -320,7 +329,9 @@ bottom-left.
 	bar-width=180
 	bar-height=8
 	bar-radius=2
+	bar-border-size=1
 	row-padding=0
+	row-border-size=1
 	label-width=15
 	volume-step=5
 	max-volume-sink=100

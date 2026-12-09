@@ -37,7 +37,9 @@ struct vlmx_config {
 	int bar_width;
 	int bar_height;
 	int bar_radius;
+	int bar_border_size;
 	struct vlmx_directional row_padding;
+	int row_border_size;
 	int label_width;
 	int row_spacing;
 	int section_spacing;

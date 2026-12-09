@@ -212,7 +212,9 @@ void config_init_defaults(struct vlmx_config *config) {
 	config->bar_width = 180;
 	config->bar_height = 8;
 	config->bar_radius = 2;
+	config->bar_border_size = 1;
 	config->row_padding = (struct vlmx_directional){0, 0, 0, 0};
+	config->row_border_size = 1;
 	config->label_width = 15;
 	config->row_spacing = 2;
 	config->section_spacing = 10;
@@ -316,8 +318,12 @@ static bool apply_option(struct vlmx_config *config, const char *name,
 		return parse_int_ge(value, &config->bar_height, 1, 1000);
 	} else if (strcmp(name, "bar-radius") == 0) {
 		return parse_int_ge(value, &config->bar_radius, 0, 1000);
+	} else if (strcmp(name, "bar-border-size") == 0) {
+		return parse_int_ge(value, &config->bar_border_size, 0, 1000);
 	} else if (strcmp(name, "row-padding") == 0) {
 		return parse_directional(value, &config->row_padding);
+	} else if (strcmp(name, "row-border-size") == 0) {
+		return parse_int_ge(value, &config->row_border_size, 0, 1000);
 	} else if (strcmp(name, "label-width") == 0) {
 		return parse_int_ge(value, &config->label_width, 1, 100);
 	} else if (strcmp(name, "row-spacing") == 0) {

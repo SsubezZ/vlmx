@@ -32,6 +32,7 @@ subscriptions.
 - Shift+Left/Right for 1% fine steps
 - Escape, clicking the backdrop, or closing the layer dismisses the mixer
 - Live updates from PipeWire/PulseAudio
+- Stream labels combine app and media names, with duplicate labels numbered
 - Optimistic overrides so dragging and scrolling feel immediate
 - Optional font, width, max-height, padding, margin, border, colors, labels,
   bar size and radius, row padding, spacing, steps, layers, anchors, and
@@ -134,7 +135,9 @@ source-label=Microphone
 bar-width=180
 bar-height=8
 bar-radius=2
+bar-border-size=1
 row-padding=0
+row-border-size=1
 label-width=15
 volume-step=5
 max-volume-sink=100

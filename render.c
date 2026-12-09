@@ -43,6 +43,26 @@ static void rounded_rect(cairo_t *cairo, double x, double y, double w,
 	cairo_close_path(cairo);
 }
 
+static void stroke_rounded_border(cairo_t *cairo, double x, double y,
+		double w, double h, struct vlmx_directional radii, int border_size,
+		uint32_t color) {
+	if (border_size <= 0 || (color & 0xFF) == 0 || w <= 0 || h <= 0) {
+		return;
+	}
+	double n = border_size;
+	double limit = min_double(w, h) / 2.0;
+	if (n > limit) {
+		n = limit;
+	}
+	if (n <= 0) {
+		return;
+	}
+	rounded_rect(cairo, x + n / 2.0, y + n / 2.0, w - n, h - n, radii);
+	set_source_color(cairo, color);
+	cairo_set_line_width(cairo, n);
+	cairo_stroke(cairo);
+}
+
 static int measure_text_width(PangoContext *pango,
 		PangoFontDescription *desc, const char *text) {
 	PangoLayout *layout = pango_layout_new(pango);
@@ -315,14 +335,8 @@ static void draw_bar(cairo_t *cairo, struct vlmx_config *config,
 		cairo_fill(cairo);
 	}
 
-	if ((config->bar_border_color & 0xFF) != 0 &&
-			bar_w >= 1 && h >= 1) {
-		rounded_rect(cairo, x + 0.5, bar_y + 0.5, bar_w - 1, h - 1,
-			radii);
-		set_source_color(cairo, config->bar_border_color);
-		cairo_set_line_width(cairo, 1.0);
-		cairo_stroke(cairo);
-	}
+	stroke_rounded_border(cairo, x, bar_y, bar_w, h, radii,
+		config->bar_border_size, config->bar_border_color);
 }
 
 static bool row_selected(const struct vlmx_state *state,
@@ -444,14 +458,9 @@ void render_panel(struct vlmx_surface *surface) {
 			set_source_color(cairo, config->hover_color);
 			cairo_fill(cairo);
 		}
-		if ((config->row_border_color & 0xFF) != 0 &&
-				layout->inner_w >= 1 && row_h >= 1) {
-			rounded_rect(cairo, layout->inner_x + 0.5, y + 0.5,
-				layout->inner_w - 1, row_h - 1, radii);
-			set_source_color(cairo, config->row_border_color);
-			cairo_set_line_width(cairo, 1.0);
-			cairo_stroke(cairo);
-		}
+		stroke_rounded_border(cairo, layout->inner_x, y,
+			layout->inner_w, row_h, radii, config->row_border_size,
+			config->row_border_color);
 	}
 
 	for (size_t i = 0; i < state->row_count; i++) {
