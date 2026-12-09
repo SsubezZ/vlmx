@@ -298,23 +298,31 @@ static void draw_bar(cairo_t *cairo, struct vlmx_config *config,
 	cairo_fill(cairo);
 
 	double fill_w = bar_w * fraction;
-	if (fill_w <= 0) {
-		return;
+	if (fill_w > 0) {
+		double fill_radius = radius;
+		if (fill_radius > fill_w / 4.0) {
+			fill_radius = fill_w / 4.0;
+		}
+		struct vlmx_directional fill_radii = {
+			.top = (int)lround(fill_radius),
+			.right = (int)lround(fill_radius),
+			.bottom = (int)lround(fill_radius),
+			.left = (int)lround(fill_radius),
+		};
+		rounded_rect(cairo, x, bar_y, fill_w, h, fill_radii);
+		set_source_color(cairo, row->mute ? config->muted_color :
+			config->bar_fill_color);
+		cairo_fill(cairo);
 	}
-	double fill_radius = radius;
-	if (fill_radius > fill_w / 4.0) {
-		fill_radius = fill_w / 4.0;
+
+	if ((config->bar_border_color & 0xFF) != 0 &&
+			bar_w >= 1 && h >= 1) {
+		rounded_rect(cairo, x + 0.5, bar_y + 0.5, bar_w - 1, h - 1,
+			radii);
+		set_source_color(cairo, config->bar_border_color);
+		cairo_set_line_width(cairo, 1.0);
+		cairo_stroke(cairo);
 	}
-	struct vlmx_directional fill_radii = {
-		.top = (int)lround(fill_radius),
-		.right = (int)lround(fill_radius),
-		.bottom = (int)lround(fill_radius),
-		.left = (int)lround(fill_radius),
-	};
-	rounded_rect(cairo, x, bar_y, fill_w, h, fill_radii);
-	set_source_color(cairo, row->mute ? config->muted_color :
-		config->bar_fill_color);
-	cairo_fill(cairo);
 }
 
 static bool row_selected(const struct vlmx_state *state,

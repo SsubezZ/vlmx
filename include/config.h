@@ -29,6 +29,7 @@ struct vlmx_config {
 	bool row_text_color_set;
 	uint32_t bar_fill_color;
 	uint32_t bar_empty_color;
+	uint32_t bar_border_color;
 	uint32_t muted_color;
 	uint32_t hover_color;
 	uint32_t selected_color;
