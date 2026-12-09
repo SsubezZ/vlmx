@@ -124,23 +124,28 @@ ignored. Values may be surrounded by whitespace.
 # MIXER
 
 *bar-width*=_px_
-	Width of the volume bar in pixels.
+	Total width of the volume bar in pixels, including any border.
 
 	Default: 180
 
 *bar-height*=_px_
-	Height of the volume bar in pixels.
+	Total height of the volume bar in pixels, including any border.
 
 	Default: 8
 
 *bar-radius*=_px_
-	Corner radius of the volume bar in pixels. Values larger than half the
-	bar height are clamped.
+	Outer corner radius of the volume bar in pixels. Values larger than half
+	the smaller of *bar-width* and *bar-height* are clamped. The inner fill
+	uses a radius of *bar-radius* minus *bar-border-size* (at least 0).
 
 	Default: 2
 
 *bar-border-size*=_px_
-	Thickness of the border around volume bars. Set to 0 to disable it.
+	Thickness of the border drawn inside the volume bar's outer dimensions.
+	The empty and filled portions are inset by this thickness on all sides.
+	Use a *bar-radius* larger than *bar-border-size* for rounded inner
+	corners. Set to 0 or make *bar-border-color* fully transparent to disable
+	the border and reserve no space for it.
 
 	Default: 1
 
@@ -151,7 +156,9 @@ ignored. Values may be surrounded by whitespace.
 	Default: 0
 
 *row-border-size*=_px_
-	Thickness of the border around interactive rows. Set to 0 to disable it.
+	Thickness of the border drawn inside interactive row bounds. It does not
+	affect row height or padding. Set to 0 or make *row-border-color* fully
+	transparent to disable it.
 
 	Default: 1
 
