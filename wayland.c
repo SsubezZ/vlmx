@@ -490,6 +490,10 @@ static bool find_row_for_key(struct vlmx_state *state, struct vlmx_key key,
 	return false;
 }
 
+static bool pointer_on_bar(const struct vlmx_row *row, double x) {
+	return x >= row->bar_x && x < row->bar_x + row->bar_w;
+}
+
 static bool pointer_over_bar(struct vlmx_state *state, double x, double y,
 		size_t *out_idx) {
 	size_t idx;
@@ -500,7 +504,7 @@ static bool pointer_over_bar(struct vlmx_state *state, double x, double y,
 	if (row->kind == VL_ROW_MESSAGE) {
 		return false;
 	}
-	bool over_bar = x >= row->bar_x && x < row->bar_x + row->bar_w;
+	bool over_bar = pointer_on_bar(row, x);
 	bool over_percent = x >= row->percent_x &&
 		x < row->percent_x + row->percent_w;
 	if (!over_bar && !over_percent) {
@@ -627,22 +631,14 @@ static void pointer_handle_button(void *data, struct wl_pointer *wl_pointer,
 				}
 				state->selected = key;
 				if (button == BTN_LEFT) {
-					if (seat->pointer.x >= row->bar_x &&
-							seat->pointer.x <
-							row->bar_x + row->bar_w) {
+					if (pointer_on_bar(row, seat->pointer.x)) {
 						state->dragging = true;
 						state->drag_key = key;
 						state->press_mute_key =
 							vlmx_key_none();
 						apply_drag(state, seat);
-					} else if (seat->pointer.x >= row->percent_x &&
-							seat->pointer.x <
-							row->percent_x + row->percent_w) {
-						state->press_mute_key = key;
-						state_mark_panel_dirty(state);
 					} else {
-						state->press_mute_key =
-							vlmx_key_none();
+						state->press_mute_key = key;
 						state_mark_panel_dirty(state);
 					}
 				} else if (button == BTN_MIDDLE) {
@@ -677,11 +673,8 @@ static void pointer_handle_button(void *data, struct wl_pointer *wl_pointer,
 						&state->rows[under];
 					if (key_for_row(under_row, &under_key) &&
 							vlmx_key_eq(under_key, key) &&
-							seat->pointer.x >=
-								under_row->percent_x &&
-							seat->pointer.x <
-								under_row->percent_x +
-								under_row->percent_w) {
+							!pointer_on_bar(under_row,
+								seat->pointer.x)) {
 						state_toggle_row_mute(state, under);
 					}
 				}
