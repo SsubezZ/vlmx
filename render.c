@@ -16,6 +16,16 @@ static void set_source_color(cairo_t *cairo, uint32_t color) {
 	cairo_set_source_rgba(cairo, r, g, b, a);
 }
 
+void configure_text(cairo_t *cairo, PangoContext *pango) {
+	cairo_font_options_t *opts = cairo_font_options_create();
+	cairo_font_options_set_antialias(opts, CAIRO_ANTIALIAS_GRAY);
+	cairo_font_options_set_hint_style(opts, CAIRO_HINT_STYLE_FULL);
+	cairo_font_options_set_hint_metrics(opts, CAIRO_HINT_METRICS_ON);
+	cairo_set_font_options(cairo, opts);
+	pango_cairo_context_set_font_options(pango, opts);
+	cairo_font_options_destroy(opts);
+}
+
 static double min_double(double a, double b) {
 	return a < b ? a : b;
 }
@@ -172,9 +182,11 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 	int w = 0, h = 0;
 	pango_layout_get_pixel_size(layout, &w, &h);
 	g_object_unref(layout);
+	int border_n = config_bar_border_size(config);
+	int bar_outer_h = config->bar_height + 2 * border_n;
 	int line_h = h > 0 ? h : 1;
-	if (config->bar_height > line_h) {
-		line_h = config->bar_height;
+	if (bar_outer_h > line_h) {
+		line_h = bar_outer_h;
 	}
 
 	int max_volume = 100;
@@ -202,7 +214,7 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 	out->cell_w = cell_w;
 	out->line_h = line_h;
 	out->label_col_w = ceil(cell_w * config->label_width);
-	out->bar_w = config->bar_width;
+	out->bar_w = config->bar_width + 2 * border_n;
 	out->percent_col_w = ceil(percent_col_w);
 	out->content_h = content_height(state, line_h);
 	int border = config->border_size * 2;
@@ -295,7 +307,8 @@ static void draw_label(cairo_t *cairo, PangoContext *pango,
 	int text_w = 0, text_h = 0;
 	pango_layout_get_pixel_size(layout, &text_w, &text_h);
 	set_source_color(cairo, color);
-	cairo_move_to(cairo, x, y + (row_h - text_h) / 2.0);
+	cairo_move_to(cairo, floor(x + 0.5),
+		floor(y + (row_h - text_h) / 2.0 + 0.5));
 	pango_cairo_show_layout(cairo, layout);
 	g_object_unref(layout);
 }
@@ -309,8 +322,9 @@ static void draw_percent(cairo_t *cairo, PangoContext *pango,
 	int text_w = 0, text_h = 0;
 	pango_layout_get_pixel_size(layout, &text_w, &text_h);
 	set_source_color(cairo, color);
-	cairo_move_to(cairo, column_x + column_w - text_w,
-		y + (row_h - text_h) / 2.0);
+	cairo_move_to(cairo,
+		floor(column_x + column_w - text_w + 0.5),
+		floor(y + (row_h - text_h) / 2.0 + 0.5));
 	pango_cairo_show_layout(cairo, layout);
 	g_object_unref(layout);
 }
@@ -330,58 +344,53 @@ static void draw_bar(cairo_t *cairo, struct vlmx_config *config,
 		fraction = 1;
 	}
 
-	double h = config->bar_height;
-	double bar_x = floor(x + 0.5);
-	double bar_y = floor(y + (row_h - h) / 2.0 + 0.5);
-	double max_radius = min_double(bar_w, h) / 2.0;
-	double radius = config->bar_radius;
-	if (radius > max_radius) radius = max_radius;
-	if (radius < 0) radius = 0;
+	int border_n = config_bar_border_size(config);
+	double inner_w = bar_w - 2.0 * border_n;
+	double inner_h = config->bar_height;
+	double outer_h = inner_h + 2.0 * border_n;
+	if (inner_w <= 0) {
+		return;
+	}
 
-	double border_n = (config->bar_border_color & 0xFF) != 0 ?
-		config->bar_border_size : 0;
-	if (border_n < 0) border_n = 0;
-	double border_limit = min_double(bar_w, h) / 2.0;
-	if (border_n > border_limit) border_n = border_limit;
+	double bar_x = floor(x + 0.5);
+	double bar_y = floor(y + (row_h - outer_h) / 2.0 + 0.5);
 	double inner_x = bar_x + border_n;
 	double inner_y = bar_y + border_n;
-	double inner_w = bar_w - 2.0 * border_n;
-	double inner_h = h - 2.0 * border_n;
 
-	rounded_rect_uniform(cairo, bar_x, bar_y, bar_w, h, radius);
+	double inner_radius = min_double(inner_w, inner_h) / 2.0;
+	if (config->bar_radius < inner_radius) {
+		inner_radius = config->bar_radius;
+	}
+	if (inner_radius < 0) {
+		inner_radius = 0;
+	}
+	double outer_radius = inner_radius + border_n;
+
+	rounded_rect_uniform(cairo, inner_x, inner_y, inner_w, inner_h,
+		inner_radius);
 	set_source_color(cairo, config->bar_empty_color);
 	cairo_fill(cairo);
 
-	if (inner_w > 0 && inner_h > 0) {
-		double inner_radius = radius - border_n;
-		if (inner_radius < 0) {
-			inner_radius = 0;
+	double fill_w = inner_w * fraction;
+	if (fill_w > 0) {
+		cairo_save(cairo);
+		rounded_rect_uniform(cairo, inner_x, inner_y, inner_w, inner_h,
+			inner_radius);
+		cairo_clip(cairo);
+		double fill_radius = inner_radius;
+		if (fraction < 1.0 && fill_radius > fill_w / 4.0) {
+			fill_radius = fill_w / 4.0;
 		}
-		double max_inner_radius = min_double(inner_w, inner_h) / 2.0;
-		if (inner_radius > max_inner_radius) {
-			inner_radius = max_inner_radius;
-		}
-		double fill_w = inner_w * fraction;
-		if (fill_w > 0) {
-			cairo_save(cairo);
-			rounded_rect_uniform(cairo, inner_x, inner_y, inner_w,
-				inner_h, inner_radius);
-			cairo_clip(cairo);
-			double fill_radius = inner_radius;
-			if (fraction < 1.0 && fill_radius > fill_w / 4.0) {
-				fill_radius = fill_w / 4.0;
-			}
-			rounded_rect_uniform(cairo, inner_x, inner_y, fill_w,
-				inner_h, fill_radius);
-			set_source_color(cairo, row->mute ?
-				config->muted_color : config->bar_fill_color);
-			cairo_fill(cairo);
-			cairo_restore(cairo);
-		}
+		rounded_rect_uniform(cairo, inner_x, inner_y, fill_w, inner_h,
+			fill_radius);
+		set_source_color(cairo, row->mute ?
+			config->muted_color : config->bar_fill_color);
+		cairo_fill(cairo);
+		cairo_restore(cairo);
 	}
 
-	fill_rounded_border(cairo, bar_x, bar_y, bar_w, h, radius,
-		config->bar_border_size, config->bar_border_color);
+	fill_rounded_border(cairo, bar_x, bar_y, bar_w, outer_h,
+		outer_radius, border_n, config->bar_border_color);
 }
 
 static bool row_selected(const struct vlmx_state *state,
@@ -429,6 +438,7 @@ void render_panel(struct vlmx_surface *surface) {
 
 	cairo_save(cairo);
 	cairo_scale(cairo, scale, scale);
+	configure_text(cairo, pango);
 	cairo_set_operator(cairo, CAIRO_OPERATOR_SOURCE);
 	cairo_set_source_rgba(cairo, 0, 0, 0, 0);
 	cairo_paint(cairo);

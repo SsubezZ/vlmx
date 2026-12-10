@@ -80,10 +80,8 @@ ignored. Values may be surrounded by whitespace.
 	Default: #00000000
 
 *row-text-color*=_color_
-	Text color for non-muted labels and percentages in interactive rows.
-	When unset, *text-color* is used.
-
-	Default: #bde6fbff
+	Optional text color override for non-muted labels and percentages in
+	interactive rows. When unset, *text-color* is used.
 
 *row-border-color*=_color_
 	Color of the border around interactive rows. Fully transparent disables
@@ -124,28 +122,30 @@ ignored. Values may be surrounded by whitespace.
 # MIXER
 
 *bar-width*=_px_
-	Total width of the volume bar in pixels, including any border.
+	Width of the volume bar track and fill in pixels. An enabled border is
+	added around this width.
 
 	Default: 180
 
 *bar-height*=_px_
-	Total height of the volume bar in pixels, including any border.
+	Height of the volume bar track and fill in pixels. An enabled border is
+	added around this height and rows expand to fit the total height.
 
 	Default: 8
 
 *bar-radius*=_px_
-	Outer corner radius of the volume bar in pixels. Values larger than half
-	the smaller of *bar-width* and *bar-height* are clamped. The inner fill
-	uses a radius of *bar-radius* minus *bar-border-size* (at least 0).
+	Corner radius of the volume bar track and fill in pixels. Values larger
+	than half the smaller of *bar-width* and *bar-height* are clamped. An
+	enabled border wraps outside this shape with a radius of *bar-radius*
+	plus *bar-border-size*.
 
 	Default: 2
 
 *bar-border-size*=_px_
-	Thickness of the border drawn inside the volume bar's outer dimensions.
-	The empty and filled portions are inset by this thickness on all sides.
-	Use a *bar-radius* larger than *bar-border-size* for rounded inner
-	corners. Set to 0 or make *bar-border-color* fully transparent to disable
-	the border and reserve no space for it.
+	Thickness of the border drawn around the outside of the volume bar.
+	The total bar footprint is *bar-width* plus twice this value and
+	*bar-height* plus twice this value. Set to 0 or make *bar-border-color*
+	fully transparent to disable the border and reserve no space for it.
 
 	Default: 1
 
@@ -324,8 +324,7 @@ bottom-left.
 	border-color=#3e474cff
 	text-color=#bde6fbff
 	row-background-color=#00000000
-	row-text-color=#bde6fbff
-	row-border-color=#00000000
+		row-border-color=#00000000
 	bar-fill-color=#add3e7ff
 	bar-empty-color=#1d262bff
 	bar-border-color=#00000000

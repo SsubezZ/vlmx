@@ -28,6 +28,7 @@ void state_init(struct vlmx_state *state) {
 		1, 1);
 	state->scratch_cairo = cairo_create(state->scratch_surface);
 	state->scratch_pango = pango_cairo_create_context(state->scratch_cairo);
+	configure_text(state->scratch_cairo, state->scratch_pango);
 	state->repeat_delay_ms = 400;
 	state->repeat_rate_ms = 40;
 }

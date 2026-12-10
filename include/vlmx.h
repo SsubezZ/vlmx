@@ -214,6 +214,7 @@ struct vlmx_output *wayland_configured_output(struct vlmx_state *state);
 void measure_panel(struct vlmx_state *state, int *width, int *height);
 void layout_rows(struct vlmx_state *state, PangoContext *pango,
 	int width, int height);
+void configure_text(cairo_t *cairo, PangoContext *pango);
 void render_panel(struct vlmx_surface *surface);
 void render_backdrop(struct vlmx_surface *surface);
 bool row_at(struct vlmx_state *state, double x, double y, size_t *out_idx);
