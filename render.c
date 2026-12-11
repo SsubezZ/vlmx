@@ -286,6 +286,8 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 		prev_group = group;
 		row->y = y;
 		row->height = row_h;
+		row->label_w = measure_text_width(pango, config->font_desc,
+			row->label);
 		row->bar_x = bar_x;
 		row->bar_w = layout.bar_w;
 		row->percent_x = percent_x;
@@ -297,19 +299,31 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 
 static void draw_label(cairo_t *cairo, PangoContext *pango,
 		struct vlmx_config *config, const char *text, double x, double y,
-		double width, double row_h, uint32_t color) {
+		double width, double row_h, uint32_t color, bool reveal,
+		double scroll_offset) {
 	PangoLayout *layout = pango_layout_new(pango);
 	pango_layout_set_font_description(layout, config->font_desc);
 	pango_layout_set_text(layout, text, -1);
-	pango_layout_set_width(layout, (int)(width * PANGO_SCALE));
-	pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+	if (!reveal) {
+		pango_layout_set_width(layout, (int)(width * PANGO_SCALE));
+		pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+	}
 	pango_layout_set_single_paragraph_mode(layout, TRUE);
 	int text_w = 0, text_h = 0;
 	pango_layout_get_pixel_size(layout, &text_w, &text_h);
 	set_source_color(cairo, color);
-	cairo_move_to(cairo, floor(x + 0.5),
-		floor(y + (row_h - text_h) / 2.0 + 0.5));
-	pango_cairo_show_layout(cairo, layout);
+	double draw_y = floor(y + (row_h - text_h) / 2.0 + 0.5);
+	if (reveal) {
+		cairo_save(cairo);
+		cairo_rectangle(cairo, x, y, width, row_h);
+		cairo_clip(cairo);
+		cairo_move_to(cairo, floor(x + 0.5) - scroll_offset, draw_y);
+		pango_cairo_show_layout(cairo, layout);
+		cairo_restore(cairo);
+	} else {
+		cairo_move_to(cairo, floor(x + 0.5), draw_y);
+		pango_cairo_show_layout(cairo, layout);
+	}
 	g_object_unref(layout);
 }
 
@@ -477,6 +491,69 @@ void render_panel(struct vlmx_surface *surface) {
 	layout_rows(state, pango, width, height);
 	struct vlmx_layout *layout = &state->layout;
 
+	size_t scroll_idx = SIZE_MAX;
+	for (size_t i = 0; i < state->row_count; i++) {
+		struct vlmx_row *row = &state->rows[i];
+		if (row->label_w > layout->label_col_w &&
+				row_hovered(state, row)) {
+			scroll_idx = i;
+			break;
+		}
+	}
+	if (scroll_idx == SIZE_MAX) {
+		for (size_t i = 0; i < state->row_count; i++) {
+			struct vlmx_row *row = &state->rows[i];
+			if (row->label_w > layout->label_col_w &&
+					row_selected(state, row)) {
+				scroll_idx = i;
+				break;
+			}
+		}
+	}
+	double label_scroll_offset = 0;
+	if (scroll_idx == SIZE_MAX) {
+		state->label_scroll_active = false;
+		state->label_scroll_key = vlmx_key_none();
+		state->label_scroll_width = 0;
+	} else {
+		struct vlmx_row *scroll_row = &state->rows[scroll_idx];
+		struct vlmx_key target = {.kind = scroll_row->kind,
+			.index = scroll_row->index, .valid = true};
+		uint64_t now = vlmx_now_ms();
+		if (!vlmx_key_eq(target, state->label_scroll_key) ||
+				state->label_scroll_width != scroll_row->label_w) {
+			state->label_scroll_key = target;
+			state->label_scroll_start_ms = now;
+			state->label_scroll_width = scroll_row->label_w;
+		}
+		state->label_scroll_active = true;
+		double max_offset = (double)scroll_row->label_w -
+			layout->label_col_w;
+		if (max_offset < 0) {
+			max_offset = 0;
+		}
+		const double start_pause = 0.6;
+		const double end_pause = 1.2;
+		const double speed = 42.0;
+		double travel = max_offset / speed;
+		double cycle = start_pause + travel + end_pause + travel;
+		double elapsed = (double)(now - state->label_scroll_start_ms)
+			/ 1000.0;
+		double phase = cycle > 0 ? fmod(elapsed, cycle) : 0;
+		if (phase < start_pause) {
+			label_scroll_offset = 0;
+		} else if (phase < start_pause + travel) {
+			label_scroll_offset = (phase - start_pause) * speed;
+		} else if (phase < start_pause + travel + end_pause) {
+			label_scroll_offset = max_offset;
+		} else {
+			label_scroll_offset = max_offset -
+				(phase - start_pause - travel - end_pause) *
+				speed;
+		}
+		label_scroll_offset = floor(label_scroll_offset + 0.5);
+	}
+
 	cairo_save(cairo);
 	cairo_rectangle(cairo, layout->inner_x, layout->inner_y,
 		layout->inner_w, layout->inner_h);
@@ -532,9 +609,11 @@ void render_panel(struct vlmx_surface *surface) {
 			config->row_text_color : config->text_color;
 		uint32_t text_color = (row->mute || message) ?
 			config->muted_color : normal_text;
+		bool reveal = i == scroll_idx;
 		draw_label(cairo, pango, config, row->label, content_x,
 			content_y, layout->label_col_w, layout->line_h,
-			text_color);
+			text_color, reveal,
+			reveal ? label_scroll_offset : 0);
 		if (message) {
 			continue;
 		}

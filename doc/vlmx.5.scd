@@ -306,6 +306,8 @@ bottom-left.
 - Left click anywhere on a row outside the bar: select the row and toggle
   mute on release.
 - Middle click on a row: toggle mute.
+- Hovering or selecting a row with a truncated label scrolls the label to
+  reveal its full text.
 - Mouse wheel over a bar or percentage: adjust that row's volume.
 - Mouse wheel elsewhere: scroll the list.
 - Up/Down: select a row. Left/Right: adjust volume (hold Shift for 1%
