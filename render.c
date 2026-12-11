@@ -105,15 +105,20 @@ static void fill_rounded_border(cairo_t *cairo, double x, double y,
 	cairo_set_fill_rule(cairo, CAIRO_FILL_RULE_WINDING);
 }
 
-static int measure_text_width(PangoContext *pango,
-		PangoFontDescription *desc, const char *text) {
+static int measure_text_width_n(PangoContext *pango,
+		PangoFontDescription *desc, const char *text, int len) {
 	PangoLayout *layout = pango_layout_new(pango);
 	pango_layout_set_font_description(layout, desc);
-	pango_layout_set_text(layout, text, -1);
+	pango_layout_set_text(layout, text, len);
 	int w = 0, h = 0;
 	pango_layout_get_pixel_size(layout, &w, &h);
 	g_object_unref(layout);
 	return w;
+}
+
+static int measure_text_width(PangoContext *pango,
+		PangoFontDescription *desc, const char *text) {
+	return measure_text_width_n(pango, desc, text, -1);
 }
 
 static int measure_digits(int value) {
@@ -288,6 +293,23 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 		row->height = row_h;
 		row->label_w = measure_text_width(pango, config->font_desc,
 			row->label);
+		row->label_prefix_len = 0;
+		row->label_prefix_w = 0;
+		row->label_suffix_w = 0;
+		static const char label_sep[] = " \xE2\x80\x94 ";
+		const char *sep = strstr(row->label, label_sep);
+		if (sep != NULL) {
+			const char *suffix = sep + strlen(label_sep);
+			if (suffix[0] != '\0') {
+				row->label_prefix_len =
+					(int)(suffix - row->label);
+				row->label_prefix_w = measure_text_width_n(
+					pango, config->font_desc, row->label,
+					row->label_prefix_len);
+				row->label_suffix_w = measure_text_width(
+					pango, config->font_desc, suffix);
+			}
+		}
 		row->bar_x = bar_x;
 		row->bar_w = layout.bar_w;
 		row->percent_x = percent_x;
@@ -298,20 +320,47 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 }
 
 static void draw_label(cairo_t *cairo, PangoContext *pango,
-		struct vlmx_config *config, const char *text, double x, double y,
-		double width, double row_h, uint32_t color, bool reveal,
+		struct vlmx_config *config, const struct vlmx_row *row,
+		double x, double y, double width, double row_h,
+		uint32_t color, bool reveal, bool prefix_reveal,
 		double scroll_offset) {
 	PangoLayout *layout = pango_layout_new(pango);
 	pango_layout_set_font_description(layout, config->font_desc);
-	pango_layout_set_text(layout, text, -1);
+	pango_layout_set_single_paragraph_mode(layout, TRUE);
+	set_source_color(cairo, color);
+
+	if (prefix_reveal) {
+		int prefix_len = row->label_prefix_len;
+		pango_layout_set_text(layout, row->label, prefix_len);
+		int text_w = 0, text_h = 0;
+		pango_layout_get_pixel_size(layout, &text_w, &text_h);
+		int draw_y = (int)floor(y + (row_h - text_h) / 2.0 + 0.5);
+		cairo_move_to(cairo, floor(x + 0.5), draw_y);
+		pango_cairo_show_layout(cairo, layout);
+
+		pango_layout_set_text(layout, row->label + prefix_len, -1);
+		pango_layout_get_pixel_size(layout, &text_w, &text_h);
+		draw_y = (int)floor(y + (row_h - text_h) / 2.0 + 0.5);
+		double viewport_x = x + row->label_prefix_w;
+		double viewport_w = width - row->label_prefix_w;
+		cairo_save(cairo);
+		cairo_rectangle(cairo, viewport_x, y, viewport_w, row_h);
+		cairo_clip(cairo);
+		cairo_move_to(cairo, floor(viewport_x + 0.5) - scroll_offset,
+			draw_y);
+		pango_cairo_show_layout(cairo, layout);
+		cairo_restore(cairo);
+		g_object_unref(layout);
+		return;
+	}
+
+	pango_layout_set_text(layout, row->label, -1);
 	if (!reveal) {
 		pango_layout_set_width(layout, (int)(width * PANGO_SCALE));
 		pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
 	}
-	pango_layout_set_single_paragraph_mode(layout, TRUE);
 	int text_w = 0, text_h = 0;
 	pango_layout_get_pixel_size(layout, &text_w, &text_h);
-	set_source_color(cairo, color);
 	double draw_y = floor(y + (row_h - text_h) / 2.0 + 0.5);
 	if (reveal) {
 		cairo_save(cairo);
@@ -492,67 +541,71 @@ void render_panel(struct vlmx_surface *surface) {
 	struct vlmx_layout *layout = &state->layout;
 
 	size_t scroll_idx = SIZE_MAX;
-	for (size_t i = 0; i < state->row_count; i++) {
-		struct vlmx_row *row = &state->rows[i];
-		if (row->label_w > layout->label_col_w &&
-				row_hovered(state, row)) {
-			scroll_idx = i;
-			break;
-		}
-	}
-	if (scroll_idx == SIZE_MAX) {
+	bool scroll_prefix_mode = false;
+	int scroll_max = 0;
+	for (int pass = 0; pass < 2 && scroll_idx == SIZE_MAX; pass++) {
 		for (size_t i = 0; i < state->row_count; i++) {
 			struct vlmx_row *row = &state->rows[i];
-			if (row->label_w > layout->label_col_w &&
-					row_selected(state, row)) {
+			if (pass == 0 && !row_hovered(state, row)) {
+				continue;
+			}
+			if (pass == 1 && !row_selected(state, row)) {
+				continue;
+			}
+			bool prefix_mode = false;
+			int max_offset = 0;
+			if (row->label_prefix_len > 0 &&
+					row->label_prefix_w > 0 &&
+					row->label_prefix_w <
+						layout->label_col_w) {
+				double avail = layout->label_col_w -
+					row->label_prefix_w;
+				if (row->label_suffix_w > avail) {
+					prefix_mode = true;
+					max_offset = (int)ceil(
+						row->label_suffix_w - avail);
+				}
+			} else if (row->label_w > layout->label_col_w) {
+				max_offset = (int)ceil(row->label_w -
+					layout->label_col_w);
+			}
+			if (max_offset > 0) {
 				scroll_idx = i;
+				scroll_prefix_mode = prefix_mode;
+				scroll_max = max_offset;
 				break;
 			}
 		}
 	}
-	double label_scroll_offset = 0;
+
 	if (scroll_idx == SIZE_MAX) {
 		state->label_scroll_active = false;
 		state->label_scroll_key = vlmx_key_none();
 		state->label_scroll_width = 0;
+		state->label_scroll_max = 0;
+		state->label_scroll_offset = 0;
 	} else {
 		struct vlmx_row *scroll_row = &state->rows[scroll_idx];
 		struct vlmx_key target = {.kind = scroll_row->kind,
 			.index = scroll_row->index, .valid = true};
 		uint64_t now = vlmx_now_ms();
 		if (!vlmx_key_eq(target, state->label_scroll_key) ||
-				state->label_scroll_width != scroll_row->label_w) {
+				state->label_scroll_width != scroll_row->label_w ||
+				state->label_scroll_max != scroll_max) {
 			state->label_scroll_key = target;
-			state->label_scroll_start_ms = now;
 			state->label_scroll_width = scroll_row->label_w;
+			state->label_scroll_max = scroll_max;
+			state->label_scroll_offset = 0;
+			state->label_scroll_dir = 1;
+			state->label_scroll_hold =
+				VLMX_LABEL_SCROLL_START_HOLD;
+			state->label_scroll_next_ms = now +
+				VLMX_LABEL_SCROLL_STEP_MS;
 		}
 		state->label_scroll_active = true;
-		double max_offset = (double)scroll_row->label_w -
-			layout->label_col_w;
-		if (max_offset < 0) {
-			max_offset = 0;
-		}
-		const double start_pause = 0.6;
-		const double end_pause = 1.2;
-		const double speed = 42.0;
-		double travel = max_offset / speed;
-		double cycle = start_pause + travel + end_pause + travel;
-		double elapsed = (double)(now - state->label_scroll_start_ms)
-			/ 1000.0;
-		double phase = cycle > 0 ? fmod(elapsed, cycle) : 0;
-		if (phase < start_pause) {
-			label_scroll_offset = 0;
-		} else if (phase < start_pause + travel) {
-			label_scroll_offset = (phase - start_pause) * speed;
-		} else if (phase < start_pause + travel + end_pause) {
-			label_scroll_offset = max_offset;
-		} else {
-			label_scroll_offset = max_offset -
-				(phase - start_pause - travel - end_pause) *
-				speed;
-		}
-		label_scroll_offset = floor(label_scroll_offset + 0.5);
 	}
+	double label_scroll_offset = state->label_scroll_active ?
+		state->label_scroll_offset : 0;
 
 	cairo_save(cairo);
 	cairo_rectangle(cairo, layout->inner_x, layout->inner_y,
@@ -610,9 +663,10 @@ void render_panel(struct vlmx_surface *surface) {
 		uint32_t text_color = (row->mute || message) ?
 			config->muted_color : normal_text;
 		bool reveal = i == scroll_idx;
-		draw_label(cairo, pango, config, row->label, content_x,
+		draw_label(cairo, pango, config, row, content_x,
 			content_y, layout->label_col_w, layout->line_h,
 			text_color, reveal,
+			reveal && scroll_prefix_mode,
 			reveal ? label_scroll_offset : 0);
 		if (message) {
 			continue;

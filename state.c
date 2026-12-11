@@ -423,8 +423,12 @@ static void reset_pointer_state(struct vlmx_state *state) {
 	state->scroll_offset = 0;
 	state->label_scroll_active = false;
 	state->label_scroll_key = vlmx_key_none();
-	state->label_scroll_start_ms = 0;
 	state->label_scroll_width = 0;
+	state->label_scroll_max = 0;
+	state->label_scroll_offset = 0;
+	state->label_scroll_dir = 1;
+	state->label_scroll_hold = 0;
+	state->label_scroll_next_ms = 0;
 	state_repeat_stop(state);
 }
 
@@ -800,9 +804,11 @@ int state_next_timeout_ms(struct vlmx_state *state) {
 		}
 	}
 	if (state->label_scroll_active) {
-		const int frame_ms = 16;
-		if (timeout < 0 || timeout > frame_ms) {
-			timeout = frame_ms;
+		uint64_t now = vlmx_now_ms();
+		int scroll_timeout = state->label_scroll_next_ms > now ?
+			(int)(state->label_scroll_next_ms - now) : 0;
+		if (timeout < 0 || scroll_timeout < timeout) {
+			timeout = scroll_timeout;
 		}
 	}
 	return timeout;
@@ -828,7 +834,29 @@ void state_tick(struct vlmx_state *state) {
 			state_panel_content_changed(state);
 		}
 	}
-	if (state->label_scroll_active) {
+	if (state->label_scroll_active &&
+			now >= state->label_scroll_next_ms) {
+		state->label_scroll_next_ms = now +
+			VLMX_LABEL_SCROLL_STEP_MS;
+		if (state->label_scroll_hold > 0) {
+			state->label_scroll_hold--;
+		} else {
+			int next = state->label_scroll_offset +
+				state->label_scroll_dir *
+				VLMX_LABEL_SCROLL_STEP_PX;
+			if (next >= state->label_scroll_max) {
+				next = state->label_scroll_max;
+				state->label_scroll_dir = -1;
+				state->label_scroll_hold =
+					VLMX_LABEL_SCROLL_END_HOLD;
+			} else if (next <= 0) {
+				next = 0;
+				state->label_scroll_dir = 1;
+				state->label_scroll_hold =
+					VLMX_LABEL_SCROLL_START_HOLD;
+			}
+			state->label_scroll_offset = next;
+		}
 		state_mark_panel_dirty(state);
 	}
 }
