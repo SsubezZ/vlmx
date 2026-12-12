@@ -139,6 +139,7 @@ bar-border-size=1
 row-padding=0
 row-border-size=1
 label-width=15
+column-spacing=0
 volume-step=5
 max-volume-sink=100
 max-volume-streams=100

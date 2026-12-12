@@ -168,6 +168,14 @@ ignored. Values may be surrounded by whitespace.
 
 	Default: 15
 
+*column-spacing*=_px_
+	Horizontal spacing on each side of the bar, between the label and bar
+	columns and between the bar and percentage columns. When *width* is
+	larger than the natural width, the extra space is still added between
+	the bar and percentage columns.
+
+	Default: 0
+
 *row-spacing*=_px_
 	Vertical spacing between rows in the same section.
 
@@ -343,6 +351,7 @@ bottom-left.
 	row-padding=0
 	row-border-size=1
 	label-width=15
+	column-spacing=0
 	volume-step=5
 	max-volume-sink=100
 	max-volume-streams=100

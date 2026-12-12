@@ -36,6 +36,8 @@ bar-border-size=1
 row-padding=0
 row-border-size=1
 label-width=15
+# Horizontal gap on each side of the bar.
+column-spacing=0
 row-spacing=2
 section-spacing=10
 percent-suffix=
