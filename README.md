@@ -34,7 +34,7 @@ subscriptions.
 - Live updates from PipeWire/PulseAudio
 - Stream labels combine app and media names, with duplicate labels numbered;
   truncated media titles scroll after the fixed app prefix when hovered or
-  selected
+  selected, optionally with a wider active label column
 - Optimistic overrides so dragging and scrolling feel immediate
 - Optional font, width, max-height, padding, margin, border, colors, labels,
   bar dimensions, radius and border thickness, row padding and border size,
@@ -139,6 +139,7 @@ bar-border-size=1
 row-padding=0
 row-border-size=1
 label-width=15
+active-label-width=0
 column-spacing=0
 volume-step=5
 max-volume-sink=100

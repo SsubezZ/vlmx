@@ -169,6 +169,49 @@ static int content_height(const struct vlmx_state *state, int line_h) {
 		(sections > 1 ? (sections - 1) * state->config.section_spacing : 0);
 }
 
+static bool row_selected(const struct vlmx_state *state,
+		const struct vlmx_row *row) {
+	if (row->kind == VL_ROW_MESSAGE) {
+		return false;
+	}
+	struct vlmx_key key = {.kind = row->kind, .index = row->index,
+		.valid = true};
+	return vlmx_key_eq(key, state->selected);
+}
+
+static bool row_hovered(const struct vlmx_state *state,
+		const struct vlmx_row *row) {
+	if (row->kind == VL_ROW_MESSAGE) {
+		return false;
+	}
+	struct vlmx_key key = {.kind = row->kind, .index = row->index,
+		.valid = true};
+	if (vlmx_key_eq(key, state->hovered)) {
+		return true;
+	}
+	return state->dragging && vlmx_key_eq(key, state->drag_key);
+}
+
+static bool state_uses_active_label_width(struct vlmx_state *state,
+		PangoContext *pango, double normal_col_w) {
+	struct vlmx_config *config = &state->config;
+	if (config->active_label_width <= config->label_width) {
+		return false;
+	}
+	for (size_t i = 0; i < state->row_count; i++) {
+		struct vlmx_row *row = &state->rows[i];
+		if (!row_hovered(state, row) && !row_selected(state, row)) {
+			continue;
+		}
+		int label_w = measure_text_width(pango, config->font_desc,
+			row->label);
+		if ((double)label_w > normal_col_w) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 		struct vlmx_layout *out) {
 	struct vlmx_config *config = &state->config;
@@ -218,7 +261,13 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 
 	out->cell_w = cell_w;
 	out->line_h = line_h;
-	out->label_col_w = ceil(cell_w * config->label_width);
+	double normal_label_col_w = ceil(cell_w * config->label_width);
+	int label_width = config->label_width;
+	if (state_uses_active_label_width(state, pango,
+			normal_label_col_w)) {
+		label_width = config->active_label_width;
+	}
+	out->label_col_w = ceil(cell_w * label_width);
 	out->bar_w = config->bar_width + 2 * border_n;
 	out->percent_col_w = ceil(percent_col_w);
 	out->content_h = content_height(state, line_h);
@@ -455,29 +504,6 @@ static void draw_bar(cairo_t *cairo, struct vlmx_config *config,
 
 	fill_rounded_border(cairo, bar_x, bar_y, bar_w, outer_h,
 		outer_radius, border_n, config->bar_border_color);
-}
-
-static bool row_selected(const struct vlmx_state *state,
-		const struct vlmx_row *row) {
-	if (row->kind == VL_ROW_MESSAGE) {
-		return false;
-	}
-	struct vlmx_key key = {.kind = row->kind, .index = row->index,
-		.valid = true};
-	return vlmx_key_eq(key, state->selected);
-}
-
-static bool row_hovered(const struct vlmx_state *state,
-		const struct vlmx_row *row) {
-	if (row->kind == VL_ROW_MESSAGE) {
-		return false;
-	}
-	struct vlmx_key key = {.kind = row->kind, .index = row->index,
-		.valid = true};
-	if (vlmx_key_eq(key, state->hovered)) {
-		return true;
-	}
-	return state->dragging && vlmx_key_eq(key, state->drag_key);
 }
 
 static double surface_scale(struct vlmx_surface *surface) {
