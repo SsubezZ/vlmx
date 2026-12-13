@@ -35,10 +35,10 @@ bar-radius=2
 bar-border-size=1
 row-padding=0
 row-border-size=1
-# Label column width; active-label-width widens it while a hovered or
-# selected overflowing title is shown (0 keeps label-width always).
+# Label column width; long-label-width is used when any row's label is
+# wider than label-width (0 keeps label-width always).
 label-width=15
-active-label-width=0
+long-label-width=0
 # Horizontal gap on each side of the bar.
 column-spacing=0
 row-spacing=2

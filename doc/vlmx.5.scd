@@ -168,12 +168,12 @@ ignored. Values may be surrounded by whitespace.
 
 	Default: 15
 
-*active-label-width*=_n_
-	Label column width in character cells while a hovered or selected row's
-	label is wider than *label-width*. This widens the panel enough to show
-	more of the title; the label still scrolls if it exceeds this width. Set
-	to 0 to keep *label-width* in all states. Values not larger than
-	*label-width* have no effect.
+*long-label-width*=_n_
+	Label column width in character cells used whenever any interactive row's
+	label is wider than *label-width*. If no row needs more space than
+	*label-width*, the normal width is used. Longer titles still scroll when
+	hovered or selected if they exceed this width. Set to 0 to keep
+	*label-width* always. Values not larger than *label-width* have no effect.
 
 	Default: 0
 
@@ -360,7 +360,7 @@ bottom-left.
 	row-padding=0
 	row-border-size=1
 	label-width=15
-	active-label-width=0
+	long-label-width=0
 	column-spacing=0
 	volume-step=5
 	max-volume-sink=100
