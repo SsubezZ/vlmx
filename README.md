@@ -39,6 +39,7 @@ subscriptions.
 - Optional font, width, max-height, padding, margin, border, colors, labels,
   bar dimensions, radius and border thickness, row padding and border size,
   spacing, steps, layers, anchors, and output selection
+- Command-line configuration overrides such as `--anchor=center`
 - `include` directive for splitting configuration up
 - `SIGHUP` reloads the configuration while the mixer is open
 
@@ -66,6 +67,7 @@ after installing. Meson installs `vlmx`, `vlmx(1)`, and `vlmx(5)`.
 
 ```sh
 vlmx                 # open the mixer, or close it if already open
+vlmx --anchor=center --scroll-step=10
 ```
 
 `vlmx` is a one-shot process: it opens the overlay and exits when the mixer
@@ -74,8 +76,12 @@ running instance over `$XDG_RUNTIME_DIR/vlmx.sock` and tells it to close.
 Escape, clicking the backdrop, or the compositor closing the layer also
 dismiss the mixer and exit the process.
 
-`vlmx` only accepts `-h`/`--help` and `-v`/`--version`; it has no daemon
-commands. There is no systemd service to install.
+Any option from `vlmx(5)` can be overridden on the command line with
+`--key=value` or `--key value`, for example `vlmx --anchor=center
+--scroll-step=10`. Overrides are applied after the configuration file, the
+last value wins, and they remain active across `SIGHUP` reloads. `vlmx` also
+accepts `-h`/`--help` and `-v`/`--version`; it has no other daemon commands.
+There is no systemd service to install.
 
 ## Controls
 
