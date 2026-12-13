@@ -179,9 +179,10 @@ ignored. Values may be surrounded by whitespace.
 
 *column-spacing*=_px_
 	Horizontal spacing on each side of the bar, between the label and bar
-	columns and between the bar and percentage columns. When *width* is
-	larger than the natural width, the extra space is still added between
-	the bar and percentage columns.
+	columns and between the bar and percentage columns. Percentage text is
+	left-aligned in its column, so this is also the visible gap after the
+	bar. When *width* is larger than the natural width, the extra space is
+	still added between the bar and percentage columns.
 
 	Default: 0
 

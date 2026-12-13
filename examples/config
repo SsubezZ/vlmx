@@ -5,7 +5,7 @@
 # Appearance
 font=monospace 11
 # width=0 gives the natural width; a larger value adds space between the bar
-# and the right-aligned percentage column.
+# and the percentage column.
 width=0
 # Maximum panel height in pixels; 0 means no explicit limit.
 max-height=0

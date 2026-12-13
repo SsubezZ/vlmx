@@ -25,7 +25,7 @@ subscriptions.
 - Centered overlay with a transparent click-catching backdrop
 - Default sink, one row per playback stream, default source, and one row per
   recording stream
-- Continuous pixel-based Cairo volume bars and right-aligned percentages
+- Continuous pixel-based Cairo volume bars and percentages placed after the bar
 - Click/drag bars, mouse wheel volume and scrolling, mute toggling
 - Keyboard navigation: Up/Down to select, Left/Right to adjust, `m` to mute
 - Held arrow and Page Up/Down keys repeat while pressed
@@ -151,7 +151,7 @@ close-on-click-outside=1
 
 Set `max-height` to limit the panel height; content taller than the panel is
 clipped and becomes scrollable. `width` larger than the natural width adds
-space between the bar column and the right-aligned percentage column.
+space between the bar column and the percentage column.
 
 Invalid options are reported on stderr and skipped; the rest of the file still
 applies. Send `SIGHUP` to the running process to reload configuration.
