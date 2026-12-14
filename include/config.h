@@ -35,6 +35,7 @@ struct vlmx_config {
 	uint32_t hover_color;
 	uint32_t selected_color;
 
+	bool show_bar;
 	int bar_width;
 	int bar_height;
 	int bar_radius;

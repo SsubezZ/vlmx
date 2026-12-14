@@ -494,28 +494,6 @@ static bool pointer_on_bar(const struct vlmx_row *row, double x) {
 	return x >= row->bar_x && x < row->bar_x + row->bar_w;
 }
 
-static bool pointer_over_bar(struct vlmx_state *state, double x, double y,
-		size_t *out_idx) {
-	size_t idx;
-	if (!row_at(state, x, y, &idx)) {
-		return false;
-	}
-	struct vlmx_row *row = &state->rows[idx];
-	if (row->kind == VL_ROW_MESSAGE) {
-		return false;
-	}
-	bool over_bar = pointer_on_bar(row, x);
-	bool over_percent = x >= row->percent_x &&
-		x < row->percent_x + row->percent_w;
-	if (!over_bar && !over_percent) {
-		return false;
-	}
-	if (out_idx != NULL) {
-		*out_idx = idx;
-	}
-	return true;
-}
-
 static void update_hover(struct vlmx_seat *seat) {
 	struct vlmx_state *state = seat->state;
 	struct vlmx_key new_hover = vlmx_key_none();
@@ -702,8 +680,7 @@ static void pointer_handle_axis(void *data, struct wl_pointer *wl_pointer,
 
 	size_t idx;
 	if (state->config.wheel_adjusts_volume &&
-			pointer_over_bar(state, seat->pointer.x, seat->pointer.y,
-				&idx) &&
+			row_at(state, seat->pointer.x, seat->pointer.y, &idx) &&
 			state->rows[idx].kind != VL_ROW_MESSAGE) {
 		// A typical wheel notch reports 1.5 lines. Accumulate fractional
 		// values (touchpads) until a full notch is reached.
