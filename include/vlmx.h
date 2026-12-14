@@ -22,6 +22,7 @@
 
 struct vlmx_state;
 struct vlmx_audio;
+struct vlmx_media;
 struct vlmx_output;
 struct vlmx_seat;
 
@@ -89,6 +90,7 @@ struct vlmx_row {
 	enum vlmx_row_kind kind;
 	uint32_t index;
 	char label[VL_MAX_LABEL];
+	struct vlmx_media_target media_target;
 	int volume;
 	bool mute;
 
@@ -103,6 +105,7 @@ struct vlmx_row {
 	double bar_w;
 	double percent_x;
 	double percent_w;
+	struct vlmx_rect media_buttons[VL_MEDIA_BUTTON_COUNT];
 };
 
 struct vlmx_override {
@@ -155,6 +158,7 @@ struct vlmx_state {
 	PangoContext *scratch_pango;
 
 	struct vlmx_audio *audio;
+	struct vlmx_media *media;
 	int ipc_fd;
 	int signal_fd;
 	char *socket_path;
@@ -164,6 +168,11 @@ struct vlmx_state {
 	size_t row_capacity;
 
 	struct vlmx_override overrides[VLMX_MAX_OVERRIDES];
+
+	struct vlmx_key media_hovered;
+	int media_hovered_button;
+	struct vlmx_key media_pressed;
+	int media_pressed_button;
 
 	struct vlmx_key hovered;
 	struct vlmx_key selected;
@@ -213,6 +222,8 @@ void state_toggle_row_mute(struct vlmx_state *state, size_t row_idx);
 void state_select_step(struct vlmx_state *state, int dir);
 void state_adjust_selected(struct vlmx_state *state, int dir, bool fine);
 void state_toggle_selected_mute(struct vlmx_state *state);
+void state_media_command(struct vlmx_state *state, struct vlmx_key row_key,
+	enum vlmx_media_button button);
 void state_scroll(struct vlmx_state *state, double amount);
 int state_next_timeout_ms(struct vlmx_state *state);
 void state_tick(struct vlmx_state *state);
@@ -236,6 +247,8 @@ void configure_text(cairo_t *cairo, PangoContext *pango);
 void render_panel(struct vlmx_surface *surface);
 void render_backdrop(struct vlmx_surface *surface);
 bool row_at(struct vlmx_state *state, double x, double y, size_t *out_idx);
+bool media_button_at(struct vlmx_state *state, double x, double y,
+	struct vlmx_key *out_key, int *out_button);
 
 // audio.c
 struct vlmx_audio *audio_create(void);
@@ -251,6 +264,16 @@ void audio_set_volume(struct vlmx_audio *audio, enum vlmx_row_kind kind,
 	uint32_t index, int percent);
 void audio_set_mute(struct vlmx_audio *audio, enum vlmx_row_kind kind,
 	uint32_t index, bool mute);
+
+// media.c
+struct vlmx_media *media_create(void);
+void media_destroy(struct vlmx_media *media);
+int media_get_fd(struct vlmx_media *media);
+void media_handle_wakeup(struct vlmx_media *media);
+bool media_target_status(struct vlmx_media *media,
+	const struct vlmx_media_target *target, bool *has_player, bool *playing);
+void media_target_command(struct vlmx_media *media,
+	const struct vlmx_media_target *target, enum vlmx_media_command command);
 
 // ipc.c
 bool ipc_init(struct vlmx_state *state);

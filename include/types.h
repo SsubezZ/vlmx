@@ -16,6 +16,26 @@ enum vlmx_row_kind {
 	VL_ROW_MESSAGE,
 };
 
+enum vlmx_media_button {
+	VL_MEDIA_PREVIOUS,
+	VL_MEDIA_PLAY_PAUSE,
+	VL_MEDIA_NEXT,
+	VL_MEDIA_BUTTON_COUNT,
+};
+
+enum vlmx_media_command {
+	VL_MEDIA_CMD_PREVIOUS,
+	VL_MEDIA_CMD_PLAY_PAUSE,
+	VL_MEDIA_CMD_NEXT,
+};
+
+struct vlmx_rect {
+	double x;
+	double y;
+	double w;
+	double h;
+};
+
 struct vlmx_key {
 	enum vlmx_row_kind kind;
 	uint32_t index;
@@ -49,9 +69,17 @@ struct vlmx_audio_device {
 	bool mute;
 };
 
+struct vlmx_media_target {
+	char app_name[VL_MAX_NAME];
+	char app_binary[VL_MAX_NAME];
+	char app_id[VL_MAX_NAME];
+	char media_name[VL_MAX_NAME];
+};
+
 struct vlmx_audio_stream {
 	uint32_t index;
 	char label[VL_MAX_LABEL];
+	struct vlmx_media_target media_target;
 	int channels;
 	int volume;
 	bool mute;

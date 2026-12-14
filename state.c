@@ -23,6 +23,10 @@ void state_init(struct vlmx_state *state) {
 	wl_list_init(&state->seats);
 	state->ipc_fd = -1;
 	state->signal_fd = -1;
+	state->media_hovered = vlmx_key_none();
+	state->media_hovered_button = -1;
+	state->media_pressed = vlmx_key_none();
+	state->media_pressed_button = -1;
 
 	state->scratch_surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,
 		1, 1);
@@ -48,6 +52,10 @@ void state_finish(struct vlmx_state *state) {
 	if (state->audio != NULL) {
 		audio_destroy(state->audio);
 		state->audio = NULL;
+	}
+	if (state->media != NULL) {
+		media_destroy(state->media);
+		state->media = NULL;
 	}
 	wayland_finish(state);
 	free(state->rows);
@@ -213,7 +221,9 @@ static bool rows_equal(const struct vlmx_row *a, size_t a_count,
 	for (size_t i = 0; i < a_count; i++) {
 		if (a[i].kind != b[i].kind || a[i].index != b[i].index ||
 				a[i].volume != b[i].volume || a[i].mute != b[i].mute ||
-				strcmp(a[i].label, b[i].label) != 0) {
+				strcmp(a[i].label, b[i].label) != 0 ||
+				memcmp(&a[i].media_target, &b[i].media_target,
+					sizeof(a[i].media_target)) != 0) {
 			return false;
 		}
 	}
@@ -295,6 +305,7 @@ bool state_sync_rows(struct vlmx_state *state) {
 			struct vlmx_row row = {
 				.kind = VL_ROW_STREAM,
 				.index = snapshot.streams[i].index,
+				.media_target = snapshot.streams[i].media_target,
 				.volume = snapshot.streams[i].volume,
 				.mute = snapshot.streams[i].mute,
 			};
@@ -319,6 +330,7 @@ bool state_sync_rows(struct vlmx_state *state) {
 			struct vlmx_row row = {
 				.kind = VL_ROW_SOURCE_STREAM,
 				.index = snapshot.source_streams[i].index,
+				.media_target = snapshot.source_streams[i].media_target,
 				.volume = snapshot.source_streams[i].volume,
 				.mute = snapshot.source_streams[i].mute,
 			};
@@ -357,6 +369,14 @@ bool state_sync_rows(struct vlmx_state *state) {
 	validate_key(&state->selected, new_rows, new_count);
 	validate_key(&state->drag_key, new_rows, new_count);
 	validate_key(&state->press_mute_key, new_rows, new_count);
+	validate_key(&state->media_hovered, new_rows, new_count);
+	validate_key(&state->media_pressed, new_rows, new_count);
+	if (!state->media_hovered.valid) {
+		state->media_hovered_button = -1;
+	}
+	if (!state->media_pressed.valid) {
+		state->media_pressed_button = -1;
+	}
 	if (!state->drag_key.valid) {
 		state->dragging = false;
 	}
@@ -413,6 +433,10 @@ void state_mark_panel_dirty(struct vlmx_state *state) {
 }
 
 static void reset_pointer_state(struct vlmx_state *state) {
+	state->media_hovered = vlmx_key_none();
+	state->media_hovered_button = -1;
+	state->media_pressed = vlmx_key_none();
+	state->media_pressed_button = -1;
 	state->hovered = vlmx_key_none();
 	state->selected = vlmx_key_none();
 	state->drag_key = vlmx_key_none();
@@ -675,6 +699,34 @@ void state_toggle_selected_mute(struct vlmx_state *state) {
 		return;
 	}
 	state_toggle_row_mute(state, (size_t)idx);
+}
+
+void state_media_command(struct vlmx_state *state, struct vlmx_key row_key,
+		enum vlmx_media_button button) {
+	enum vlmx_media_command command;
+	switch (button) {
+	case VL_MEDIA_PREVIOUS:
+		command = VL_MEDIA_CMD_PREVIOUS;
+		break;
+	case VL_MEDIA_PLAY_PAUSE:
+		command = VL_MEDIA_CMD_PLAY_PAUSE;
+		break;
+	case VL_MEDIA_NEXT:
+		command = VL_MEDIA_CMD_NEXT;
+		break;
+	default:
+		return;
+	}
+	for (size_t i = 0; i < state->row_count; i++) {
+		struct vlmx_row *row = &state->rows[i];
+		struct vlmx_key key = {.kind = row->kind, .index = row->index,
+			.valid = true};
+		if (vlmx_key_eq(key, row_key)) {
+			media_target_command(state->media, &row->media_target,
+				command);
+			return;
+		}
+	}
 }
 
 static bool key_repeats(uint32_t key) {

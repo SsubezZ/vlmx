@@ -126,6 +126,17 @@ Command-line overrides are applied after the file and remain active when
 
 # MIXER
 
+*show-media-controls*=_0|1_
+	Show previous, play/pause and next buttons inside a playback stream
+	row while that row is hovered or selected. The buttons control the
+	MPRIS player that best matches the stream's application through
+	*playerctl*, follow *row-background-color*, *row-border-color*,
+	*row-border-size*, *row-text-color*/*text-color*, *hover-color* and
+	*selected-color*, and use the muted color while no matching player is
+	available. The bar shrinks to make room for the buttons.
+
+	Default: 1
+
 *show-bar*=_0|1_
 	Draw the volume bar between the label and percentage columns. When
 	disabled, no bar space is reserved, rows use only the label and
@@ -334,6 +345,10 @@ bottom-left.
 
 # CONTROLS
 
+- Left click a media control button in a stream row: previous, play/pause,
+  or next for the matching MPRIS player. The buttons appear while the row is
+  hovered or selected, and the play/pause icon reflects the current playback
+  state.
 - Left click or drag on a bar: set the row's volume across 0..the limit
   configured for that row's category.
 - Left click anywhere on a row outside the bar (or anywhere on the row
@@ -370,6 +385,7 @@ bottom-left.
 
 	sink-label=VOLUME
 	source-label=Microphone
+	show-media-controls=1
 	show-bar=1
 	bar-width=180
 	bar-height=8
