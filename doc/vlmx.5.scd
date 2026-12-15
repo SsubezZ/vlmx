@@ -128,12 +128,13 @@ Command-line overrides are applied after the file and remain active when
 
 *show-media-controls*=_0|1_
 	Show previous, play/pause and next buttons inside a playback stream
-	row while that row is hovered or selected. The buttons control the
-	MPRIS player that best matches the stream's application through
-	*playerctl*, follow *row-background-color*, *row-border-color*,
-	*row-border-size*, *row-text-color*/*text-color*, *hover-color* and
-	*selected-color*, and use the muted color while no matching player is
-	available. The bar shrinks to make room for the buttons.
+	row, or its application group row, while that row is hovered or
+	selected. The buttons control the MPRIS player that best matches the
+	row's application through *playerctl*, follow
+	*row-background-color*, *row-border-color*, *row-border-size*,
+	*row-text-color*/*text-color*, *hover-color* and *selected-color*,
+	and use the muted color while no matching player is available. The bar
+	shrinks to make room for the buttons.
 
 	Default: 1
 
@@ -290,6 +291,16 @@ Command-line overrides are applied after the file and remain active when
 
 	Default: 1
 
+*group-streams*=_0|1_
+	Group playback streams from the same application under a parent row.
+	The parent row shows the highest child volume and controls the volume
+	or mute of every child at once; child rows remain individually
+	adjustable. Only the parent row shows media controls. When an
+	application has a single stream, that row acts as its own parent.
+	Set to 0 to keep every stream as a separate row.
+
+	Default: 1
+
 *show-source*=_0|1_
 	Show the default source (microphone) row.
 
@@ -345,10 +356,12 @@ bottom-left.
 
 # CONTROLS
 
-- Left click a media control button in a stream row: previous, play/pause,
-  or next for the matching MPRIS player. The buttons appear while the row is
-  hovered or selected, and the play/pause icon reflects the current playback
-  state.
+- Left click a media control button in a stream or application group row:
+  previous, play/pause, or next for the matching MPRIS player. The buttons
+  appear while the row is hovered or selected, and the play/pause icon
+  reflects the current playback state.
+- Drag or scroll on an application group row: set the volume of every child
+  stream. Left click outside its bar: mute or unmute every child stream.
 - Left click or drag on a bar: set the row's volume across 0..the limit
   configured for that row's category.
 - Left click anywhere on a row outside the bar (or anywhere on the row

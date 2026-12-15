@@ -237,6 +237,7 @@ void config_init_defaults(struct vlmx_config *config) {
 	config->close_on_click_outside = true;
 	config->show_sink = true;
 	config->show_streams = true;
+	config->group_streams = true;
 	config->show_source = true;
 	config->show_source_streams = true;
 	config->wheel_adjusts_volume = true;
@@ -367,6 +368,8 @@ bool config_apply_option(struct vlmx_config *config, const char *name,
 		return parse_bool(value, &config->show_sink);
 	} else if (strcmp(name, "show-streams") == 0) {
 		return parse_bool(value, &config->show_streams);
+	} else if (strcmp(name, "group-streams") == 0) {
+		return parse_bool(value, &config->group_streams);
 	} else if (strcmp(name, "show-source") == 0) {
 		return parse_bool(value, &config->show_source);
 	} else if (strcmp(name, "show-source-streams") == 0) {
@@ -551,6 +554,7 @@ int config_max_volume_for_kind(const struct vlmx_config *config,
 		value = config->max_volume_sink;
 		break;
 	case VL_ROW_STREAM:
+	case VL_ROW_STREAM_GROUP:
 	case VL_ROW_SOURCE_STREAM:
 		value = config->max_volume_streams;
 		break;

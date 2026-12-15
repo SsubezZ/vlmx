@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +28,7 @@ void state_init(struct vlmx_state *state) {
 	state->media_hovered_button = -1;
 	state->media_pressed = vlmx_key_none();
 	state->media_pressed_button = -1;
+	state->next_group_id = 1;
 
 	state->scratch_surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,
 		1, 1);
@@ -72,7 +74,33 @@ void state_finish(struct vlmx_state *state) {
 		cairo_surface_destroy(state->scratch_surface);
 	}
 	free(state->socket_path);
+	free(state->group_ids);
+	state->group_ids = NULL;
+	state->group_id_count = 0;
+	state->group_id_capacity = 0;
 	config_finish(&state->config);
+}
+
+static bool key_belongs_to_drag(struct vlmx_state *state,
+		struct vlmx_key key) {
+	if (!state->dragging || !state->drag_key.valid) {
+		return false;
+	}
+	if (vlmx_key_eq(key, state->drag_key)) {
+		return true;
+	}
+	if (state->drag_key.kind != VL_ROW_STREAM_GROUP ||
+			key.kind != VL_ROW_STREAM) {
+		return false;
+	}
+	for (size_t i = 0; i < state->row_count; i++) {
+		struct vlmx_row *row = &state->rows[i];
+		if (row->kind == VL_ROW_STREAM && row->index == key.index &&
+				row->group_id == state->drag_key.index) {
+			return true;
+		}
+	}
+	return false;
 }
 
 static void prune_overrides(struct vlmx_state *state, uint64_t now,
@@ -83,8 +111,7 @@ static void prune_overrides(struct vlmx_state *state, uint64_t now,
 		if (!ov->key.valid) {
 			continue;
 		}
-		bool active_drag = state->dragging &&
-			vlmx_key_eq(ov->key, state->drag_key);
+		bool active_drag = key_belongs_to_drag(state, ov->key);
 		bool empty = !ov->has_volume && !ov->has_mute;
 		if (empty) {
 			memset(ov, 0, sizeof(*ov));
@@ -220,6 +247,9 @@ static bool rows_equal(const struct vlmx_row *a, size_t a_count,
 	}
 	for (size_t i = 0; i < a_count; i++) {
 		if (a[i].kind != b[i].kind || a[i].index != b[i].index ||
+				a[i].group_id != b[i].group_id ||
+				a[i].child_count != b[i].child_count ||
+				a[i].media_controls != b[i].media_controls ||
 				a[i].volume != b[i].volume || a[i].mute != b[i].mute ||
 				strcmp(a[i].label, b[i].label) != 0 ||
 				memcmp(&a[i].media_target, &b[i].media_target,
@@ -263,6 +293,256 @@ static void stream_row_label(const struct vlmx_audio_stream *streams,
 	}
 }
 
+static void normalize_identity(const char *input, char *out,
+		size_t out_size) {
+	if (out_size == 0) {
+		return;
+	}
+	size_t j = 0;
+	for (const unsigned char *c = (const unsigned char *)input;
+			c != NULL && *c != '\0' && j + 1 < out_size; c++) {
+		if (isalnum(*c)) {
+			out[j++] = (char)tolower(*c);
+		}
+	}
+	out[j] = '\0';
+}
+
+static const char *stream_app_label(const struct vlmx_audio_stream *stream) {
+	if (stream->media_target.app_name[0] != '\0') {
+		return stream->media_target.app_name;
+	}
+	if (stream->media_target.app_binary[0] != '\0') {
+		return stream->media_target.app_binary;
+	}
+	if (stream->media_target.app_id[0] != '\0') {
+		return stream->media_target.app_id;
+	}
+	return "Streams";
+}
+
+static void stream_identity(const struct vlmx_audio_stream *stream,
+		char *out, size_t out_size) {
+	char app[VL_MAX_NAME];
+	char binary[VL_MAX_NAME];
+	char id[VL_MAX_NAME];
+	normalize_identity(stream->media_target.app_name, app, sizeof(app));
+	normalize_identity(stream->media_target.app_binary, binary,
+		sizeof(binary));
+	normalize_identity(stream->media_target.app_id, id, sizeof(id));
+	if (app[0] == '\0' && binary[0] == '\0' && id[0] == '\0') {
+		const char sep[] = " \xE2\x80\x94 ";
+		const char *pos = strstr(stream->label, sep);
+		if (pos != NULL) {
+			char prefix[VL_MAX_LABEL];
+			size_t len = (size_t)(pos - stream->label);
+			if (len >= sizeof(prefix)) {
+				len = sizeof(prefix) - 1;
+			}
+			memcpy(prefix, stream->label, len);
+			prefix[len] = '\0';
+			normalize_identity(prefix, app, sizeof(app));
+		}
+	}
+	if (app[0] == '\0' && binary[0] == '\0' && id[0] == '\0') {
+		snprintf(out, out_size, "stream:%u", stream->index);
+		return;
+	}
+	snprintf(out, out_size, "%s|%s|%s", app, binary, id);
+}
+
+static uint32_t stream_group_id(struct vlmx_state *state,
+		const char *identity) {
+	for (size_t i = 0; i < state->group_id_count; i++) {
+		if (strcmp(state->group_ids[i].identity, identity) == 0) {
+			return state->group_ids[i].id;
+		}
+	}
+	if (state->group_id_count == state->group_id_capacity) {
+		size_t new_cap = state->group_id_capacity == 0 ?
+			8 : state->group_id_capacity * 2;
+		struct vlmx_group_id *new_ids = realloc(state->group_ids,
+			new_cap * sizeof(*new_ids));
+		if (new_ids == NULL) {
+			return 0;
+		}
+		state->group_ids = new_ids;
+		state->group_id_capacity = new_cap;
+	}
+	struct vlmx_group_id *entry =
+		&state->group_ids[state->group_id_count++];
+	snprintf(entry->identity, sizeof(entry->identity), "%s", identity);
+	entry->id = state->next_group_id++;
+	return entry->id;
+}
+
+static void strip_app_prefix(char *label) {
+	const char sep[] = " \xE2\x80\x94 ";
+	char *pos = strstr(label, sep);
+	if (pos == NULL) {
+		return;
+	}
+	char *rest = pos + strlen(sep);
+	if (rest[0] == '\0') {
+		return;
+	}
+	memmove(label, rest, strlen(rest) + 1);
+}
+
+static void effective_stream_values(struct vlmx_state *state,
+		const struct vlmx_audio_stream *stream, int *volume,
+		bool *mute) {
+	*volume = stream->volume;
+	*mute = stream->mute;
+	struct vlmx_key key = {.kind = VL_ROW_STREAM, .index = stream->index,
+		.valid = true};
+	struct vlmx_override *ov = find_override(state, key);
+	if (ov == NULL) {
+		return;
+	}
+	if (ov->has_volume) {
+		*volume = ov->volume;
+	}
+	if (ov->has_mute) {
+		*mute = ov->mute;
+	}
+}
+
+struct stream_group {
+	char identity[VL_MAX_NAME * 2];
+	size_t first;
+	size_t count;
+};
+
+static void append_flat_stream_rows(struct vlmx_state *state,
+		const struct vlmx_audio_snapshot *snapshot,
+		struct vlmx_row **rows, size_t *count, size_t *capacity) {
+	for (size_t i = 0; i < snapshot->stream_count; i++) {
+		struct vlmx_row row = {
+			.kind = VL_ROW_STREAM,
+			.index = snapshot->streams[i].index,
+			.media_controls = true,
+			.media_target = snapshot->streams[i].media_target,
+			.volume = snapshot->streams[i].volume,
+			.mute = snapshot->streams[i].mute,
+		};
+		stream_row_label(snapshot->streams, snapshot->stream_count, i,
+			row.label, sizeof(row.label));
+		append_row(state, rows, count, capacity, row);
+	}
+}
+
+static void append_stream_rows(struct vlmx_state *state,
+		const struct vlmx_audio_snapshot *snapshot,
+		struct vlmx_row **rows, size_t *count, size_t *capacity) {
+	if (!state->config.show_streams) {
+		return;
+	}
+	if (!state->config.group_streams || snapshot->stream_count == 0) {
+		append_flat_stream_rows(state, snapshot, rows, count,
+			capacity);
+		return;
+	}
+	struct stream_group *groups = calloc(snapshot->stream_count,
+		sizeof(*groups));
+	if (groups == NULL) {
+		append_flat_stream_rows(state, snapshot, rows, count,
+			capacity);
+		return;
+	}
+	size_t group_count = 0;
+	for (size_t i = 0; i < snapshot->stream_count; i++) {
+		char identity[VL_MAX_NAME * 2];
+		stream_identity(&snapshot->streams[i], identity,
+			sizeof(identity));
+		size_t g = 0;
+		for (; g < group_count; g++) {
+			if (strcmp(groups[g].identity, identity) == 0) {
+				break;
+			}
+		}
+		if (g == group_count) {
+			snprintf(groups[g].identity, sizeof(groups[g].identity),
+				"%s", identity);
+			groups[g].first = i;
+			groups[g].count = 0;
+			group_count++;
+		}
+		groups[g].count++;
+	}
+	for (size_t g = 0; g < group_count; g++) {
+		bool grouped = groups[g].count > 1;
+		uint32_t group_id = grouped ?
+			stream_group_id(state, groups[g].identity) : 0;
+		if (grouped && group_id == 0) {
+			grouped = false;
+		}
+		if (grouped) {
+			int max_volume = 0;
+			bool all_muted = true;
+			for (size_t i = 0; i < snapshot->stream_count; i++) {
+				char identity[VL_MAX_NAME * 2];
+				stream_identity(&snapshot->streams[i], identity,
+					sizeof(identity));
+				if (strcmp(identity, groups[g].identity) != 0) {
+					continue;
+				}
+				int volume;
+				bool mute;
+				effective_stream_values(state,
+					&snapshot->streams[i], &volume, &mute);
+				if (volume > max_volume) {
+					max_volume = volume;
+				}
+				if (!mute) {
+					all_muted = false;
+				}
+			}
+			const struct vlmx_audio_stream *first =
+				&snapshot->streams[groups[g].first];
+			struct vlmx_row parent = {
+				.kind = VL_ROW_STREAM_GROUP,
+				.index = group_id,
+				.group_id = group_id,
+				.child_count = groups[g].count,
+				.media_controls = true,
+				.media_target = first->media_target,
+				.volume = max_volume,
+				.mute = all_muted,
+			};
+			snprintf(parent.label, sizeof(parent.label), "%s",
+				stream_app_label(first));
+			append_row(state, rows, count, capacity, parent);
+		}
+		for (size_t i = 0; i < snapshot->stream_count; i++) {
+			char identity[VL_MAX_NAME * 2];
+			stream_identity(&snapshot->streams[i], identity,
+				sizeof(identity));
+			if (strcmp(identity, groups[g].identity) != 0) {
+				continue;
+			}
+			struct vlmx_row row = {
+				.kind = VL_ROW_STREAM,
+				.index = snapshot->streams[i].index,
+				.group_id = grouped ? group_id : 0,
+				.media_controls = !grouped,
+				.media_target =
+					snapshot->streams[i].media_target,
+				.volume = snapshot->streams[i].volume,
+				.mute = snapshot->streams[i].mute,
+			};
+			stream_row_label(snapshot->streams,
+				snapshot->stream_count, i, row.label,
+				sizeof(row.label));
+			if (grouped) {
+				strip_app_prefix(row.label);
+			}
+			append_row(state, rows, count, capacity, row);
+		}
+	}
+	free(groups);
+}
+
 static void validate_key(struct vlmx_key *key, const struct vlmx_row *rows,
 		size_t count) {
 	if (key->valid && !key_exists(NULL, rows, count, *key)) {
@@ -300,20 +580,8 @@ bool state_sync_rows(struct vlmx_state *state) {
 			state->config.sink_label);
 		append_row(state, &new_rows, &new_count, &new_cap, row);
 	}
-	if (state->config.show_streams) {
-		for (size_t i = 0; i < snapshot.stream_count; i++) {
-			struct vlmx_row row = {
-				.kind = VL_ROW_STREAM,
-				.index = snapshot.streams[i].index,
-				.media_target = snapshot.streams[i].media_target,
-				.volume = snapshot.streams[i].volume,
-				.mute = snapshot.streams[i].mute,
-			};
-			stream_row_label(snapshot.streams, snapshot.stream_count, i,
-				row.label, sizeof(row.label));
-			append_row(state, &new_rows, &new_count, &new_cap, row);
-		}
-	}
+	append_stream_rows(state, &snapshot, &new_rows, &new_count,
+		&new_cap);
 	if (state->config.show_source && snapshot.source.present) {
 		struct vlmx_row row = {
 			.kind = VL_ROW_SOURCE,
@@ -544,6 +812,23 @@ void state_set_row_volume(struct vlmx_state *state, size_t row_idx,
 	}
 	volume = clamp_int(volume, 0,
 		config_max_volume_for_kind(&state->config, row->kind));
+	if (row->kind == VL_ROW_STREAM_GROUP) {
+		for (size_t i = 0; i < state->row_count; i++) {
+			struct vlmx_row *child = &state->rows[i];
+			if (child->kind != VL_ROW_STREAM ||
+					child->group_id != row->group_id) {
+				continue;
+			}
+			struct vlmx_key child_key = {.kind = child->kind,
+				.index = child->index, .valid = true};
+			override_set_volume(state, child_key, volume);
+			audio_set_volume(state->audio, child->kind,
+				child->index, volume);
+		}
+		state_sync_rows(state);
+		state_panel_content_changed(state);
+		return;
+	}
 	struct vlmx_key key = {.kind = row->kind, .index = row->index,
 		.valid = true};
 	override_set_volume(state, key, volume);
@@ -567,6 +852,23 @@ void state_toggle_row_mute(struct vlmx_state *state, size_t row_idx) {
 		return;
 	}
 	bool mute = !row->mute;
+	if (row->kind == VL_ROW_STREAM_GROUP) {
+		for (size_t i = 0; i < state->row_count; i++) {
+			struct vlmx_row *child = &state->rows[i];
+			if (child->kind != VL_ROW_STREAM ||
+					child->group_id != row->group_id) {
+				continue;
+			}
+			struct vlmx_key child_key = {.kind = child->kind,
+				.index = child->index, .valid = true};
+			override_set_mute(state, child_key, mute);
+			audio_set_mute(state->audio, child->kind,
+				child->index, mute);
+		}
+		state_sync_rows(state);
+		state_panel_content_changed(state);
+		return;
+	}
 	struct vlmx_key key = {.kind = row->kind, .index = row->index,
 		.valid = true};
 	override_set_mute(state, key, mute);

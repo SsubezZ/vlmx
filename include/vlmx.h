@@ -89,6 +89,9 @@ struct vlmx_seat {
 struct vlmx_row {
 	enum vlmx_row_kind kind;
 	uint32_t index;
+	uint32_t group_id;
+	size_t child_count;
+	bool media_controls;
 	char label[VL_MAX_LABEL];
 	struct vlmx_media_target media_target;
 	int volume;
@@ -106,6 +109,11 @@ struct vlmx_row {
 	double percent_x;
 	double percent_w;
 	struct vlmx_rect media_buttons[VL_MEDIA_BUTTON_COUNT];
+};
+
+struct vlmx_group_id {
+	char identity[VL_MAX_NAME * 2];
+	uint32_t id;
 };
 
 struct vlmx_override {
@@ -166,6 +174,11 @@ struct vlmx_state {
 	struct vlmx_row *rows;
 	size_t row_count;
 	size_t row_capacity;
+
+	struct vlmx_group_id *group_ids;
+	size_t group_id_count;
+	size_t group_id_capacity;
+	uint32_t next_group_id;
 
 	struct vlmx_override overrides[VLMX_MAX_OVERRIDES];
 

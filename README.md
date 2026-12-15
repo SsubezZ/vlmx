@@ -25,8 +25,10 @@ subscriptions.
 - Centered overlay with a transparent click-catching backdrop
 - Default sink, one row per playback stream, default source, and one row per
   recording stream
-- Previous, play/pause and next buttons inside hovered or selected playback
-  stream rows, styled with the row colors and borders
+- Application group rows for multi-stream apps, with a parent volume/mute
+  control and previous, play/pause and next buttons
+- Per-stream rows stay individually adjustable, with the media buttons shown
+  only while the stream or group row is hovered or selected
 - Continuous pixel-based Cairo volume bars and percentages placed after the bar
 - Click/drag bars, row-wide mouse wheel volume, scrolling, mute toggling
 - Keyboard navigation: Up/Down to select, Left/Right to adjust, `m` to mute
@@ -90,11 +92,13 @@ There is no systemd service to install.
 
 | Input | Action |
 | --- | --- |
-| Left click a stream media button | Previous, play/pause, or next for the matching MPRIS player |
+| Left click a media button | Previous, play/pause, or next for the matching MPRIS player |
 | Left click / drag on a bar | Set that row's volume (maps to 0..its `max-volume-*` limit) |
 | Wheel over a row | Adjust that row's volume by `volume-step` |
+| Drag / wheel on an app group row | Set every child stream's volume |
 | Wheel elsewhere | Scroll the list when it overflows |
 | Left click elsewhere on a row | Select the row and toggle mute on release |
+| Left click an app group row | Mute or unmute every child stream |
 | Middle click on a row | Toggle mute for that row |
 | Up / Down | Select previous / next row (hold to repeat) |
 | Left / Right | Adjust selected row's volume (Shift: 1% steps; hold to repeat) |
