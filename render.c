@@ -355,6 +355,10 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 		row->label_prefix_len = 0;
 		row->label_prefix_w = 0;
 		row->label_suffix_w = 0;
+		row->label_indent = 0;
+		if (row->kind == VL_ROW_STREAM && row->group_id != 0) {
+			row->label_indent = (int)(layout.cell_w * 2.0 + 0.5);
+		}
 		static const char label_sep[] = " \xE2\x80\x94 ";
 		const char *sep = strstr(row->label, label_sep);
 		if (sep != NULL) {
@@ -691,6 +695,45 @@ static double surface_scale(struct vlmx_surface *surface) {
 	return 1.0;
 }
 
+static void draw_group_containers(cairo_t *cairo,
+		struct vlmx_state *state, bool borders) {
+	struct vlmx_layout *layout = &state->layout;
+	struct vlmx_config *config = &state->config;
+	for (size_t i = 0; i < state->row_count; i++) {
+		uint32_t group_id = state->rows[i].group_id;
+		if (group_id == 0) {
+			continue;
+		}
+		if (i > 0 && state->rows[i - 1].group_id == group_id) {
+			continue;
+		}
+		size_t last = i;
+		while (last + 1 < state->row_count &&
+				state->rows[last + 1].group_id == group_id) {
+			last++;
+		}
+		double top = layout->inner_y + state->rows[i].y -
+			state->scroll_offset;
+		double bottom = layout->inner_y + state->rows[last].y +
+			state->rows[last].height - state->scroll_offset;
+		double height = bottom - top;
+		if (height <= 0) {
+			continue;
+		}
+		if (borders) {
+			fill_rounded_border(cairo, layout->inner_x, top,
+				layout->inner_w, height, ROW_RADIUS,
+				config->row_border_size,
+				config->row_border_color);
+		} else if ((config->row_background_color & 0xFF) != 0) {
+			rounded_rect_uniform(cairo, layout->inner_x, top,
+				layout->inner_w, height, ROW_RADIUS);
+			set_source_color(cairo, config->row_background_color);
+			cairo_fill(cairo);
+		}
+	}
+}
+
 void render_panel(struct vlmx_surface *surface) {
 	struct vlmx_state *state = surface->state;
 	struct vlmx_config *config = &state->config;
@@ -754,20 +797,24 @@ void render_panel(struct vlmx_surface *surface) {
 			}
 			bool prefix_mode = false;
 			int max_offset = 0;
+			double label_avail = layout->label_col_w -
+				row->label_indent;
+			if (label_avail < 0) {
+				label_avail = 0;
+			}
 			if (row->label_prefix_len > 0 &&
 					row->label_prefix_w > 0 &&
-					row->label_prefix_w <
-						layout->label_col_w) {
-				double avail = layout->label_col_w -
+					row->label_prefix_w < label_avail) {
+				double avail = label_avail -
 					row->label_prefix_w;
 				if (row->label_suffix_w > avail) {
 					prefix_mode = true;
 					max_offset = (int)ceil(
 						row->label_suffix_w - avail);
 				}
-			} else if (row->label_w > layout->label_col_w) {
+			} else if (row->label_w > label_avail) {
 				max_offset = (int)ceil(row->label_w -
-					layout->label_col_w);
+					label_avail);
 			}
 			if (max_offset > 0) {
 				scroll_idx = i;
@@ -814,6 +861,8 @@ void render_panel(struct vlmx_surface *surface) {
 		layout->inner_w, layout->inner_h);
 	cairo_clip(cairo);
 
+	draw_group_containers(cairo, state, false);
+
 	// Draw highlights first so text sits on top of them.
 	for (size_t i = 0; i < state->row_count; i++) {
 		struct vlmx_row *row = &state->rows[i];
@@ -825,7 +874,8 @@ void render_panel(struct vlmx_surface *surface) {
 		if (y + row_h < view_top || y > view_bottom) {
 			continue;
 		}
-		if ((config->row_background_color & 0xFF) != 0) {
+		bool grouped = row->group_id != 0;
+		if (!grouped && (config->row_background_color & 0xFF) != 0) {
 			rounded_rect_uniform(cairo, layout->inner_x, y,
 				layout->inner_w, row_h, ROW_RADIUS);
 			set_source_color(cairo, config->row_background_color);
@@ -843,10 +893,15 @@ void render_panel(struct vlmx_surface *surface) {
 			set_source_color(cairo, config->hover_color);
 			cairo_fill(cairo);
 		}
-		fill_rounded_border(cairo, layout->inner_x, y,
-			layout->inner_w, row_h, ROW_RADIUS,
-			config->row_border_size, config->row_border_color);
+		if (!grouped) {
+			fill_rounded_border(cairo, layout->inner_x, y,
+				layout->inner_w, row_h, ROW_RADIUS,
+				config->row_border_size,
+				config->row_border_color);
+		}
 	}
+
+	draw_group_containers(cairo, state, true);
 
 	for (size_t i = 0; i < state->row_count; i++) {
 		struct vlmx_row *row = &state->rows[i];
@@ -862,8 +917,13 @@ void render_panel(struct vlmx_surface *surface) {
 		uint32_t text_color = (row->mute || message) ?
 			config->muted_color : normal_text;
 		bool reveal = i == scroll_idx;
-		draw_label(cairo, pango, config, row, content_x,
-			content_y, layout->label_col_w, layout->line_h,
+		double label_x = content_x + row->label_indent;
+		double label_w = layout->label_col_w - row->label_indent;
+		if (label_w < 0) {
+			label_w = 0;
+		}
+		draw_label(cairo, pango, config, row, label_x,
+			content_y, label_w, layout->line_h,
 			text_color, reveal,
 			reveal && scroll_prefix_mode,
 			reveal ? label_scroll_offset : 0);
