@@ -96,7 +96,9 @@ static int content_height(const struct vlmx_state *state, int line_h) {
 	}
 	int sections = count_sections(state);
 	int gaps = (int)state->row_count - sections;
-	return (int)state->row_count * line_h +
+	int row_h = line_h + state->config.row_padding.top +
+		state->config.row_padding.bottom;
+	return (int)state->row_count * row_h +
 		gaps * state->config.row_spacing +
 		(sections > 1 ? (sections - 1) * state->config.section_spacing : 0);
 }
@@ -144,8 +146,10 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 	out->content_h = content_height(state, line_h);
 	int border = config->border_size * 2;
 	out->natural_width = border + config->padding.left +
-		config->padding.right + (int)ceil(out->label_col_w +
-		out->bar_w + out->percent_col_w);
+		config->padding.right + config->row_padding.left +
+		config->row_padding.right +
+		(int)ceil(out->label_col_w + out->bar_w +
+			out->percent_col_w);
 	out->natural_height = border + config->padding.top +
 		config->padding.bottom + out->content_h;
 }
@@ -187,9 +191,16 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 		state->scroll_offset = 0;
 	}
 
-	double bar_x = layout.inner_x + layout.label_col_w;
-	double percent_x = layout.inner_x + layout.inner_w -
-		layout.percent_col_w;
+	int content_x = layout.inner_x + config->row_padding.left;
+	int content_w = layout.inner_w - config->row_padding.left -
+		config->row_padding.right;
+	if (content_w < 0) {
+		content_w = 0;
+	}
+	double bar_x = content_x + layout.label_col_w;
+	double percent_x = content_x + content_w - layout.percent_col_w;
+	int row_h = layout.line_h + config->row_padding.top +
+		config->row_padding.bottom;
 	int y = 0;
 	int prev_group = -1;
 	for (size_t i = 0; i < state->row_count; i++) {
@@ -215,12 +226,12 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 		}
 		prev_group = group;
 		row->y = y;
-		row->height = layout.line_h;
+		row->height = row_h;
 		row->bar_x = bar_x;
 		row->bar_w = layout.bar_w;
 		row->percent_x = percent_x;
 		row->percent_w = layout.percent_col_w;
-		y += layout.line_h;
+		y += row_h;
 	}
 	state->layout = layout;
 }
@@ -406,7 +417,7 @@ void render_panel(struct vlmx_surface *surface) {
 			continue;
 		}
 		double y = layout->inner_y + row->y - state->scroll_offset;
-		double row_h = layout->line_h + config->row_spacing;
+		double row_h = row->height;
 		if (y + row_h < layout->inner_y ||
 				y > layout->inner_y + layout->inner_h) {
 			continue;
@@ -434,16 +445,19 @@ void render_panel(struct vlmx_surface *surface) {
 				y > layout->inner_y + layout->inner_h) {
 			continue;
 		}
+		double content_y = y + config->row_padding.top;
+		int content_x = layout->inner_x + config->row_padding.left;
 		bool message = row->kind == VL_ROW_MESSAGE;
 		uint32_t text_color = (row->mute || message) ?
 			config->muted_color : config->text_color;
-		draw_label(cairo, pango, config, row->label, layout->inner_x, y,
-			layout->label_col_w, row->height, text_color);
+		draw_label(cairo, pango, config, row->label, content_x,
+			content_y, layout->label_col_w, layout->line_h,
+			text_color);
 		if (message) {
 			continue;
 		}
-		draw_bar(cairo, config, row, row->bar_x, y, row->bar_w,
-			row->height);
+		draw_bar(cairo, config, row, row->bar_x, content_y, row->bar_w,
+			layout->line_h);
 
 		char percent[64];
 		if (row->mute) {
@@ -454,7 +468,7 @@ void render_panel(struct vlmx_surface *surface) {
 				config->percent_suffix);
 		}
 		draw_percent(cairo, pango, config, percent, row->percent_x,
-			row->percent_w, y, row->height, text_color);
+			row->percent_w, content_y, layout->line_h, text_color);
 	}
 
 	cairo_restore(cairo);
@@ -484,7 +498,7 @@ bool row_at(struct vlmx_state *state, double x, double y, size_t *out_idx) {
 	for (size_t i = 0; i < state->row_count; i++) {
 		struct vlmx_row *row = &state->rows[i];
 		double row_y = layout->inner_y + row->y - state->scroll_offset;
-		double row_h = layout->line_h + state->config.row_spacing;
+		double row_h = row->height;
 		if (y >= row_y && y < row_y + row_h) {
 			if (out_idx != NULL) {
 				*out_idx = i;

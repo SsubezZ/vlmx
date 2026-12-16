@@ -112,13 +112,19 @@ ignored. Values may be surrounded by whitespace.
 *bar-height*=_px_
 	Height of the volume bar in pixels.
 
-	Default: 10
+	Default: 8
 
 *bar-radius*=_px_
 	Corner radius of the volume bar in pixels. Values larger than half the
 	bar height are clamped.
 
-	Default: 5
+	Default: 2
+
+*row-padding*=_directional_
+	Padding inside each interactive row, between the row highlight and its
+	label, bar and percentage. See *DIRECTIONAL VALUES*.
+
+	Default: 0
 
 *label-width*=_n_
 	Width of the label column in character cells. Longer labels are
@@ -269,8 +275,9 @@ bottom-left.
 	sink-label=VOLUME
 	source-label=Microphone
 	bar-width=180
-	bar-height=10
-	bar-radius=5
+	bar-height=8
+	bar-radius=2
+	row-padding=0
 	label-width=15
 	volume-step=5
 	max-volume=100
