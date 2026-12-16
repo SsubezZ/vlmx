@@ -183,6 +183,8 @@ struct vlmx_state {
 
 	struct vlmx_override overrides[VLMX_MAX_OVERRIDES];
 
+	bool selection_touched;
+
 	struct vlmx_key media_hovered;
 	int media_hovered_button;
 	struct vlmx_key media_pressed;

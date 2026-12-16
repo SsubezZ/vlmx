@@ -636,6 +636,7 @@ static void pointer_handle_button(void *data, struct wl_pointer *wl_pointer,
 	if (button_state == WL_POINTER_BUTTON_STATE_PRESSED) {
 		if (seat->pointer.surface == state->panel &&
 				state->panel != NULL && state->panel->configured) {
+			state->selection_touched = true;
 			ensure_panel_layout(state);
 			struct vlmx_key media_key;
 			int media_button;
@@ -761,6 +762,7 @@ static void pointer_handle_axis(void *data, struct wl_pointer *wl_pointer,
 	if (state->config.wheel_adjusts_volume &&
 			row_at(state, seat->pointer.x, seat->pointer.y, &idx) &&
 			state->rows[idx].kind != VL_ROW_MESSAGE) {
+		state->selection_touched = true;
 		// A typical wheel notch reports 1.5 lines. Accumulate fractional
 		// values (touchpads) until a full notch is reached.
 		const double notch_lines = 1.5;

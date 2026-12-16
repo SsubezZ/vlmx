@@ -26,6 +26,7 @@ pango = dependency('pango')
 pangocairo = dependency('pangocairo')
 pulse = dependency('libpulse')
 playerctl = dependency('playerctl')
+gio = dependency('gio-2.0')
 
 subdir('protocol')
 
@@ -45,7 +46,7 @@ executable(
 	'vlmx',
 	src_files,
 	include_directories: vlmx_inc,
-	dependencies: [wayland_client, cairo, pango, pangocairo, pulse, playerctl],
+	dependencies: [wayland_client, cairo, pango, pangocairo, pulse, playerctl, gio],
 	install: true,
 )
 
