@@ -1,5 +1,4 @@
 #include <errno.h>
-#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -8,7 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/signalfd.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -26,23 +24,79 @@ uint64_t vlmx_now_ms(void) {
 
 static void usage(FILE *out) {
 	fprintf(out,
-		"Usage: vlmx [COMMAND]\n"
+		"Usage: vlmx [OPTIONS]\n"
 		"\n"
-		"Commands:\n"
-		"  toggle          Toggle the mixer (default)\n"
-		"  show            Show the mixer\n"
-		"  hide            Hide the mixer\n"
-		"  reload          Reload the configuration\n"
-		"  status          Print whether the mixer is visible\n"
-		"  quit            Quit the daemon\n"
-		"  daemon          Run the daemon in the foreground\n"
+		"Show the volume mixer, or close the open mixer when run again.\n"
 		"\n"
 		"Options:\n"
 		"  -h, --help      Show this help\n"
 		"  -v, --version   Show the version\n");
 }
 
-static int run_daemon(void) {
+static void wait_for_initial_audio(struct vlmx_state *state) {
+	if (state->audio == NULL) {
+		return;
+	}
+	uint64_t deadline = vlmx_now_ms() + 400;
+	for (;;) {
+		audio_tick(state->audio);
+		struct vlmx_audio_snapshot snapshot;
+		audio_snapshot(state->audio, &snapshot);
+		bool have_data = snapshot.ready &&
+			(snapshot.sink.present || snapshot.source.present ||
+			 snapshot.stream_count > 0);
+		audio_snapshot_free(&snapshot);
+		if (have_data) {
+			return;
+		}
+		uint64_t now = vlmx_now_ms();
+		if (now >= deadline) {
+			return;
+		}
+		int timeout = (int)(deadline - now);
+		int audio_fd = audio_get_fd(state->audio);
+		if (audio_fd >= 0) {
+			struct pollfd pfd = {
+				.fd = audio_fd,
+				.events = POLLIN,
+			};
+			int ret = poll(&pfd, 1, timeout);
+			if (ret > 0 && (pfd.revents & POLLIN)) {
+				audio_handle_wakeup(state->audio);
+			}
+		} else {
+			struct timespec ts = {
+				.tv_sec = timeout / 1000,
+				.tv_nsec = (timeout % 1000) * 1000000L,
+			};
+			nanosleep(&ts, NULL);
+		}
+	}
+}
+
+static sigset_t control_signal_mask(void) {
+	sigset_t mask;
+	sigemptyset(&mask);
+	sigaddset(&mask, SIGINT);
+	sigaddset(&mask, SIGTERM);
+	sigaddset(&mask, SIGQUIT);
+	sigaddset(&mask, SIGHUP);
+	return mask;
+}
+
+static void block_control_signals(void) {
+	signal(SIGPIPE, SIG_IGN);
+	sigset_t mask = control_signal_mask();
+	if (sigprocmask(SIG_BLOCK, &mask, NULL) < 0) {
+		fprintf(stderr, "vlmx: sigprocmask: %s\n", strerror(errno));
+	}
+}
+
+static int run_mixer(void) {
+	// Block control signals before any library can start a thread (Pango,
+	// fontconfig, PulseAudio) so every thread inherits the mask.
+	block_control_signals();
+
 	struct vlmx_state state;
 	memset(&state, 0, sizeof(state));
 
@@ -58,27 +112,24 @@ static int run_daemon(void) {
 	state_init(&state);
 
 	if (!ipc_init(&state)) {
+		bool closed_existing =
+			ipc_client_command("toggle", NULL, 0) == 0;
 		state_finish(&state);
-		return 1;
+		return closed_existing ? 0 : 1;
 	}
 	if (!wayland_init(&state)) {
 		ipc_finish(&state);
 		state_finish(&state);
 		return 1;
 	}
+	// The mask was installed before any library threads were created, so
+	// they inherit it and never receive these signals with default actions.
+	sigset_t mask = control_signal_mask();
+	state.signal_fd = signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC);
 	state.audio = audio_create();
 
-	signal(SIGPIPE, SIG_IGN);
-	sigset_t mask;
-	sigemptyset(&mask);
-	sigaddset(&mask, SIGINT);
-	sigaddset(&mask, SIGTERM);
-	sigaddset(&mask, SIGQUIT);
-	sigaddset(&mask, SIGHUP);
-	if (sigprocmask(SIG_BLOCK, &mask, NULL) < 0) {
-		fprintf(stderr, "vlmx: sigprocmask: %s\n", strerror(errno));
-	}
-	state.signal_fd = signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC);
+	wait_for_initial_audio(&state);
+	state_show(&state);
 
 	while (state.running) {
 		wl_display_dispatch_pending(state.display);
@@ -170,7 +221,7 @@ static int run_daemon(void) {
 				if (info.ssi_signo == SIGHUP) {
 					state_reload_config(&state);
 				} else {
-					state.running = false;
+					state_request_exit(&state);
 				}
 			}
 		}
@@ -208,124 +259,32 @@ static int run_daemon(void) {
 	return 0;
 }
 
-static bool executable_path(char *buffer, size_t size) {
-	ssize_t len = readlink("/proc/self/exe", buffer, size - 1);
-	if (len <= 0 || (size_t)len >= size) {
-		return false;
-	}
-	buffer[len] = '\0';
-	return true;
-}
-
-static bool spawn_daemon(void) {
-	char exe[4096];
-	if (!executable_path(exe, sizeof(exe))) {
-		return false;
-	}
-	pid_t pid = fork();
-	if (pid < 0) {
-		return false;
-	}
-	if (pid == 0) {
-		setsid();
-		int null_fd = open("/dev/null", O_RDWR);
-		if (null_fd >= 0) {
-			dup2(null_fd, STDIN_FILENO);
-			dup2(null_fd, STDOUT_FILENO);
-			dup2(null_fd, STDERR_FILENO);
-			if (null_fd > STDERR_FILENO) {
-				close(null_fd);
-			}
-		}
-		execl(exe, exe, "daemon", (char *)NULL);
-		_exit(127);
-	}
-	return true;
-}
-
-static int send_command_with_autostart(const char *command, char *reply,
-		size_t reply_size) {
-	int ret = ipc_client_command(command, reply, reply_size);
-	if (ret != -2) {
-		return ret;
-	}
-	if (strcmp(command, "show") != 0 &&
-			strcmp(command, "toggle") != 0) {
-		return -2;
-	}
-	if (!spawn_daemon()) {
-		return -1;
-	}
-	for (int i = 0; i < 100; i++) {
-		usleep(20000);
-		ret = ipc_client_command(command, reply, reply_size);
-		if (ret == 0) {
-			return 0;
-		}
-		if (ret != -2 && ret != -1) {
-			return ret;
-		}
-	}
-	return -1;
-}
-
 int main(int argc, char **argv) {
 	signal(SIGPIPE, SIG_IGN);
-	const char *command = "toggle";
 	if (argc >= 2) {
 		if (strcmp(argv[1], "-h") == 0 ||
-				strcmp(argv[1], "--help") == 0 ||
-				strcmp(argv[1], "help") == 0) {
+				strcmp(argv[1], "--help") == 0) {
 			usage(stdout);
 			return 0;
 		}
 		if (strcmp(argv[1], "-v") == 0 ||
-				strcmp(argv[1], "--version") == 0 ||
-				strcmp(argv[1], "version") == 0) {
+				strcmp(argv[1], "--version") == 0) {
 			printf("vlmx %s\n", VLMX_VERSION);
 			return 0;
 		}
-		if (strcmp(argv[1], "daemon") == 0 ||
-				strcmp(argv[1], "--daemon") == 0) {
-			return run_daemon();
-		}
-		command = argv[1];
-	}
-	if (strcmp(command, "toggle") != 0 &&
-			strcmp(command, "show") != 0 &&
-			strcmp(command, "hide") != 0 &&
-			strcmp(command, "reload") != 0 &&
-			strcmp(command, "quit") != 0 &&
-			strcmp(command, "status") != 0) {
-		fprintf(stderr, "vlmx: unknown command '%s'\n", command);
+		fprintf(stderr, "vlmx: unknown argument '%s'\n", argv[1]);
 		usage(stderr);
 		return 2;
 	}
 
-	char reply[512] = {0};
-	int ret = send_command_with_autostart(command, reply, sizeof(reply));
-	if (ret == -2) {
-		if (strcmp(command, "hide") == 0 ||
-				strcmp(command, "quit") == 0) {
-			return 0;
-		}
-		if (strcmp(command, "status") == 0) {
-			printf("not running\n");
-			return 1;
-		}
-		fprintf(stderr, "vlmx: daemon is not running\n");
+	char reply[64] = {0};
+	int ret = ipc_client_command("toggle", reply, sizeof(reply));
+	if (ret == 0) {
+		return 0;
+	}
+	if (ret != -2) {
+		fprintf(stderr, "vlmx: failed to close running mixer\n");
 		return 1;
 	}
-	if (ret != 0) {
-		fprintf(stderr, "vlmx: failed to talk to daemon\n");
-		return 1;
-	}
-	if (strncmp(reply, "error", 5) == 0) {
-		fprintf(stderr, "vlmx: %s\n", reply);
-		return 1;
-	}
-	if (strcmp(command, "status") == 0) {
-		printf("%s\n", reply);
-	}
-	return 0;
+	return run_mixer();
 }

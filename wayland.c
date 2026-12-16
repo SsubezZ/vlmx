@@ -37,10 +37,14 @@ static void keyboard_handle_enter(void *data, struct wl_keyboard *wl_keyboard,
 
 static void keyboard_handle_leave(void *data, struct wl_keyboard *wl_keyboard,
 		uint32_t serial, struct wl_surface *surface) {
+	struct vlmx_seat *seat = data;
+	state_repeat_stop(seat->state);
 }
 
 static void keyboard_handle_repeat_info(void *data,
 		struct wl_keyboard *wl_keyboard, int32_t rate, int32_t delay) {
+	struct vlmx_seat *seat = data;
+	state_set_repeat_info(seat->state, rate, delay);
 }
 
 static int surface_scale(struct vlmx_surface *surface) {
@@ -299,7 +303,7 @@ static void layer_surface_handle_configure(void *data,
 static void layer_surface_handle_closed(void *data,
 		struct zwlr_layer_surface_v1 *layer_surface) {
 	struct vlmx_surface *surface = data;
-	state_hide(surface->state);
+	state_request_exit(surface->state);
 }
 
 static const struct zwlr_layer_surface_v1_listener layer_surface_listener = {
@@ -551,8 +555,8 @@ static void apply_drag(struct vlmx_state *state, struct vlmx_seat *seat) {
 	if (fraction < 0) fraction = 0;
 	if (fraction > 1) fraction = 1;
 	int max_drag = state->config.max_volume;
-	if (max_drag > 100) {
-		max_drag = 100;
+	if (max_drag < 1) {
+		max_drag = 1;
 	}
 	int volume = (int)lround(fraction * max_drag);
 	state_set_row_volume(state, idx, volume);
@@ -682,7 +686,7 @@ static void pointer_handle_button(void *data, struct wl_pointer *wl_pointer,
 		}
 		if (seat->pointer.surface == state->backdrop &&
 				state->config.close_on_click_outside) {
-			state_hide(state);
+			state_request_exit(state);
 			return;
 		}
 		update_hover(seat);
@@ -745,53 +749,16 @@ static const struct wl_pointer_listener pointer_listener = {
 #define VLMX_MOD_SHIFT 1
 
 static void keyboard_handle_key(void *data, struct wl_keyboard *wl_keyboard,
-		uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+		uint32_t serial, uint32_t time, uint32_t key,
+		uint32_t key_state) {
 	struct vlmx_seat *seat = data;
-	struct vlmx_state *st = seat->state;
-	if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !st->visible) {
+	if (key_state != WL_KEYBOARD_KEY_STATE_PRESSED &&
+			key_state != WL_KEYBOARD_KEY_STATE_RELEASED) {
 		return;
 	}
 	bool shift = (seat->keyboard.mods_depressed & VLMX_MOD_SHIFT) != 0;
-	switch (key) {
-	case KEY_ESC:
-		state_hide(st);
-		break;
-	case KEY_UP:
-		state_select_step(st, -1);
-		break;
-	case KEY_DOWN:
-		state_select_step(st, 1);
-		break;
-	case KEY_LEFT:
-		state_adjust_selected(st, -1, shift);
-		break;
-	case KEY_RIGHT:
-		state_adjust_selected(st, 1, shift);
-		break;
-	case KEY_M:
-		state_toggle_selected_mute(st);
-		break;
-	case KEY_PAGEUP:
-		state_scroll(st, -st->config.scroll_step);
-		break;
-	case KEY_PAGEDOWN:
-		state_scroll(st, st->config.scroll_step);
-		break;
-	case KEY_HOME:
-		st->scroll_offset = 0;
-		state_mark_panel_dirty(st);
-		break;
-	case KEY_END:
-		if (st->panel != NULL && st->panel->configured) {
-			layout_rows(st, st->scratch_pango, st->panel->width,
-				st->panel->height);
-			st->scroll_offset = st->layout.scroll_max;
-			state_mark_panel_dirty(st);
-		}
-		break;
-	default:
-		break;
-	}
+	state_handle_key(seat->state, key,
+		key_state == WL_KEYBOARD_KEY_STATE_PRESSED, shift);
 }
 
 static void keyboard_handle_modifiers(void *data,

@@ -40,7 +40,7 @@ static bool fill_address(struct sockaddr_un *addr) {
 	return true;
 }
 
-static int connect_to_daemon(void) {
+static int connect_to_instance(void) {
 	struct sockaddr_un addr;
 	if (!fill_address(&addr)) {
 		return -1;
@@ -58,6 +58,22 @@ static int connect_to_daemon(void) {
 	return fd;
 }
 
+static bool probe_instance(void) {
+	// An instance may have bound its socket but not called listen() yet;
+	// give it a moment before treating the socket as stale.
+	for (int i = 0; i < 10; i++) {
+		int probe = connect_to_instance();
+		if (probe >= 0) {
+			close(probe);
+			return true;
+		}
+		if (i < 9) {
+			usleep(5000);
+		}
+	}
+	return false;
+}
+
 bool ipc_init(struct vlmx_state *state) {
 	struct sockaddr_un addr;
 	if (!fill_address(&addr)) {
@@ -70,10 +86,7 @@ bool ipc_init(struct vlmx_state *state) {
 	}
 	if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
 		if (errno == EADDRINUSE) {
-			int probe = connect_to_daemon();
-			if (probe >= 0) {
-				close(probe);
-				fprintf(stderr, "vlmx: already running\n");
+			if (probe_instance()) {
 				close(fd);
 				return false;
 			}
@@ -109,12 +122,9 @@ void ipc_finish(struct vlmx_state *state) {
 		state->ipc_fd = -1;
 	}
 	if (state->socket_path != NULL) {
-		int probe = connect_to_daemon();
-		if (probe >= 0) {
-			close(probe);
-		} else {
-			unlink(state->socket_path);
-		}
+		unlink(state->socket_path);
+		free(state->socket_path);
+		state->socket_path = NULL;
 	}
 }
 
@@ -158,22 +168,8 @@ static void handle_client(struct vlmx_state *state, int client_fd) {
 	}
 	const char *command = trim_in_place(buffer);
 	const char *reply = "error unknown command\n";
-	if (strcmp(command, "toggle") == 0) {
-		state_toggle(state);
-		reply = "ok\n";
-	} else if (strcmp(command, "show") == 0) {
-		state_show(state);
-		reply = "ok\n";
-	} else if (strcmp(command, "hide") == 0) {
-		state_hide(state);
-		reply = "ok\n";
-	} else if (strcmp(command, "reload") == 0) {
-		state_reload_config(state);
-		reply = "ok\n";
-	} else if (strcmp(command, "status") == 0) {
-		reply = state->visible ? "visible\n" : "hidden\n";
-	} else if (strcmp(command, "quit") == 0) {
-		state->running = false;
+	if (strcmp(command, "toggle") == 0 || strcmp(command, "close") == 0) {
+		state_request_exit(state);
 		reply = "ok\n";
 	}
 	ssize_t ignored = write(client_fd, reply, strlen(reply));
@@ -203,15 +199,18 @@ void ipc_handle_readable(struct vlmx_state *state) {
 	}
 }
 
-// Returns 0 on success, -2 if no daemon is running, -1 on other errors.
+// Returns 0 on success, -2 if no instance is running, -1 on other errors.
 int ipc_client_command(const char *command, char *reply, size_t reply_size) {
-	int fd = connect_to_daemon();
+	int fd = connect_to_instance();
 	if (fd < 0) {
 		if (errno == ENOENT || errno == ECONNREFUSED) {
 			return -2;
 		}
 		return -1;
 	}
+	struct timeval timeout = {.tv_sec = 2, .tv_usec = 0};
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
 	size_t len = strlen(command);
 	char *line = malloc(len + 2);
 	if (line == NULL) {
@@ -243,6 +242,9 @@ int ipc_client_command(const char *command, char *reply, size_t reply_size) {
 		ssize_t r = read(fd, buffer + used, sizeof(buffer) - 1 - used);
 		if (r > 0) {
 			used += (size_t)r;
+			if (memchr(buffer, '\n', used) != NULL) {
+				break;
+			}
 		} else if (r < 0 && errno == EINTR) {
 			continue;
 		} else {

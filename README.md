@@ -5,13 +5,13 @@ A small, standalone Wayland volume mixer drawn with Cairo/Pango on a
 with a simple mako-style `key=value` file.
 
 ```
-VOLUME         0000000000---------  50
+VOLUME         ██████████░░░░░░░░░░  50
 
-Librewolf      0000000------------  40
-Spotify        0000000------------  40
-Amberol        0000000------------  40
+Librewolf      ████████░░░░░░░░░░░░  40
+Spotify        ████████░░░░░░░░░░░░  40
+Amberol        ████████░░░░░░░░░░░░  40
 
-Microphone     00000--------------  30
+Microphone     ██████░░░░░░░░░░░░░░  30
 ```
 
 The default output is shown as `VOLUME`, each application playback stream gets
@@ -20,20 +20,21 @@ through PipeWire/PulseAudio subscriptions.
 
 ## Features
 
-- Centered toggleable overlay with a dimmed full-screen backdrop
+- One-shot rofi-style toggle: run `vlmx` to open, run it again to close
+- Centered overlay with a dimmed full-screen backdrop
 - Default sink, one row per stream, and default source rows
-- Per-row volume bars and right-aligned percentages
+- Continuous pixel-based Cairo volume bars and right-aligned percentages
 - Click/drag bars, mouse wheel volume and scrolling, mute toggling
 - Keyboard navigation: Up/Down to select, Left/Right to adjust, `m` to mute
+- Held arrow and Page Up/Down keys repeat while pressed
 - Shift+Left/Right for 1% fine steps
-- Escape or clicking the backdrop hides the mixer
+- Escape, clicking the backdrop, or closing the layer dismisses the mixer
 - Live updates from PipeWire/PulseAudio
 - Optimistic overrides so dragging and scrolling feel immediate
-- Daemon with a Unix socket, auto-started by `vlmx show`/`vlmx toggle`
 - Optional font, width, max-height, padding, margin, border, colors, labels,
-  bar characters, spacing, steps, layers, anchors, and output selection
+  bar size, spacing, steps, layers, anchors, and output selection
 - `include` directive for splitting configuration up
-- `SIGHUP` / `vlmx reload` for configuration reloads
+- `SIGHUP` reloads the configuration while the mixer is open
 
 ## Dependencies
 
@@ -58,43 +59,40 @@ after installing. Meson installs `vlmx`, `vlmx(1)`, and `vlmx(5)`.
 ## Usage
 
 ```sh
-vlmx                 # toggle (starts the daemon if needed)
-vlmx show
-vlmx hide
-vlmx reload
-vlmx status
-vlmx quit
-vlmx daemon          # foreground daemon for debugging or a service manager
+vlmx                 # open the mixer, or close it if already open
 ```
 
-The daemon listens on `$XDG_RUNTIME_DIR/vlmx.sock` and keeps a single
-instance. `toggle` and `show` spawn a detached daemon automatically if none is
-running. `hide` and `quit` succeed silently when there is no daemon.
+`vlmx` is a one-shot process: it opens the overlay and exits when the mixer
+is dismissed. While it is open, a second `vlmx` invocation talks to the
+running instance over `$XDG_RUNTIME_DIR/vlmx.sock` and tells it to close.
+Escape, clicking the backdrop, or the compositor closing the layer also
+dismiss the mixer and exit the process.
 
-If you prefer to manage the daemon yourself, a systemd user unit example is in
-`contrib/vlmx.service`; adjust the binary path for your install prefix.
+`vlmx` only accepts `-h`/`--help` and `-v`/`--version`; it has no daemon
+commands. There is no systemd service to install.
 
 ## Controls
 
 | Input | Action |
 | --- | --- |
-| Left click / drag on a bar | Set that row's volume (maps to 0-100%) |
+| Left click / drag on a bar | Set that row's volume (maps to 0..`max-volume`) |
 | Wheel over a bar or percentage | Adjust that row's volume by `volume-step` |
 | Wheel elsewhere | Scroll the list when it overflows |
 | Left click on a percentage | Toggle mute for that row |
 | Middle click on a row | Toggle mute for that row |
 | Left click on a label | Select the row |
-| Up / Down | Select previous / next row |
-| Left / Right | Adjust selected row's volume (Shift: 1% steps) |
+| Up / Down | Select previous / next row (hold to repeat) |
+| Left / Right | Adjust selected row's volume (Shift: 1% steps; hold to repeat) |
 | `m` | Toggle mute for the selected row |
-| Page Up / Page Down | Scroll the list |
+| Page Up / Page Down | Scroll the list (hold to repeat) |
 | Home / End | Scroll to the top / bottom |
-| Escape | Hide the mixer |
-| Left click on the backdrop | Hide the mixer |
+| Escape | Dismiss the mixer and exit |
+| Left click on the backdrop | Dismiss the mixer and exit |
 
-Wheel volume and keyboard adjustments can raise volume up to `max-volume`
-(default 200). The bar itself stays full above 100%, while the percentage
-continues to show the actual value.
+`max-volume` defaults to 100. The bar fill shows `volume / max-volume`
+clamped to 0-100%, dragging maps the bar across 0..`max-volume`, and wheel
+and keyboard adjustments clamp at `max-volume`. The percentage column always
+shows the actual volume value; above `max-volume` the bar stays full.
 
 ## Configuration
 
@@ -124,12 +122,11 @@ muted-color=#7c6f64ff
 backdrop-color=#00000080
 sink-label=VOLUME
 source-label=Microphone
-bar-size=19
-bar-fill-char=0
-bar-empty-char=-
+bar-width=180
+bar-height=10
 label-width=15
 volume-step=5
-max-volume=200
+max-volume=100
 anchor=center
 close-on-click-outside=1
 ```
@@ -139,11 +136,10 @@ clipped and becomes scrollable. `width` larger than the natural width adds
 space between the bar column and the right-aligned percentage column.
 
 Invalid options are reported on stderr and skipped; the rest of the file still
-applies. Reload a running daemon with `vlmx reload` or `SIGHUP`.
+applies. Send `SIGHUP` to the running process to reload configuration.
 
 ## Files
 
-- `doc/vlmx.1.scd` - command-line and daemon documentation
+- `doc/vlmx.1.scd` - command-line documentation
 - `doc/vlmx.5.scd` - configuration reference
 - `examples/config` - commented example configuration
-- `contrib/vlmx.service` - systemd user service example

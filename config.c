@@ -205,9 +205,8 @@ void config_init_defaults(struct vlmx_config *config) {
 	config->selected_color = 0xFFFFFF24;
 	config->backdrop_color = 0x00000080;
 
-	config->bar_fill_char = strdup("0");
-	config->bar_empty_char = strdup("-");
-	config->bar_size = 19;
+	config->bar_width = 180;
+	config->bar_height = 10;
 	config->label_width = 15;
 	config->row_spacing = 2;
 	config->section_spacing = 10;
@@ -219,7 +218,7 @@ void config_init_defaults(struct vlmx_config *config) {
 
 	config->volume_step = 5;
 	config->scroll_step = 40;
-	config->max_volume = 200;
+	config->max_volume = 100;
 
 	config->close_on_click_outside = true;
 	config->show_sink = true;
@@ -237,8 +236,6 @@ void config_finish(struct vlmx_config *config) {
 		pango_font_description_free(config->font_desc);
 	}
 	free(config->font);
-	free(config->bar_fill_char);
-	free(config->bar_empty_char);
 	free(config->percent_suffix);
 	free(config->mute_text);
 	free(config->sink_label);
@@ -294,12 +291,10 @@ static bool apply_option(struct vlmx_config *config, const char *name,
 		return parse_color(value, &config->selected_color);
 	} else if (strcmp(name, "backdrop-color") == 0) {
 		return parse_color(value, &config->backdrop_color);
-	} else if (strcmp(name, "bar-fill-char") == 0) {
-		return value[0] != '\0' && set_string(&config->bar_fill_char, value);
-	} else if (strcmp(name, "bar-empty-char") == 0) {
-		return value[0] != '\0' && set_string(&config->bar_empty_char, value);
-	} else if (strcmp(name, "bar-size") == 0) {
-		return parse_int_ge(value, &config->bar_size, 1, 200);
+	} else if (strcmp(name, "bar-width") == 0) {
+		return parse_int_ge(value, &config->bar_width, 1, 10000);
+	} else if (strcmp(name, "bar-height") == 0) {
+		return parse_int_ge(value, &config->bar_height, 1, 1000);
 	} else if (strcmp(name, "label-width") == 0) {
 		return parse_int_ge(value, &config->label_width, 1, 100);
 	} else if (strcmp(name, "row-spacing") == 0) {
