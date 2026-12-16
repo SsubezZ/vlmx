@@ -15,14 +15,14 @@ margin=8
 border-size=1
 border-radius=8
 
-background-color=#1d2021f2
-border-color=#504945ff
-text-color=#ebdbb2ff
-bar-fill-color=#fabd2fff
-bar-empty-color=#504945ff
-muted-color=#7c6f64ff
-hover-color=#ffffff14
-selected-color=#ffffff24
+background-color=#222b30f2
+border-color=#3e474cff
+text-color=#bde6fbff
+bar-fill-color=#add3e7ff
+bar-empty-color=#1d262bff
+muted-color=#718a96ff
+hover-color=#add3e726
+selected-color=#add3e740
 backdrop-color=#00000080
 
 # Mixer

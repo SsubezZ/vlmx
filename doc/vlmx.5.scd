@@ -60,42 +60,42 @@ ignored. Values may be surrounded by whitespace.
 *background-color*=_color_
 	Panel background color.
 
-	Default: #1d2021f2
+	Default: #222b30f2
 
 *border-color*=_color_
 	Panel border color.
 
-	Default: #504945ff
+	Default: #3e474cff
 
 *text-color*=_color_
 	Label and percentage text color.
 
-	Default: #ebdbb2ff
+	Default: #bde6fbff
 
 *bar-fill-color*=_color_
 	Color of the filled part of the volume bar.
 
-	Default: #fabd2fff
+	Default: #add3e7ff
 
 *bar-empty-color*=_color_
 	Color of the unfilled part of the volume bar.
 
-	Default: #504945ff
+	Default: #1d262bff
 
 *muted-color*=_color_
 	Color used for muted labels, percentages and bar fill.
 
-	Default: #7c6f64ff
+	Default: #718a96ff
 
 *hover-color*=_color_
 	Background color of the hovered row.
 
-	Default: #ffffff14
+	Default: #add3e726
 
 *selected-color*=_color_
 	Background color of the keyboard-selected row.
 
-	Default: #ffffff24
+	Default: #add3e740
 
 *backdrop-color*=_color_
 	Color of the full-screen backdrop behind the panel.
@@ -252,12 +252,12 @@ bottom-left.
 	width=0
 	padding=12,16
 	border-radius=8
-	background-color=#1d2021f2
-	border-color=#504945ff
-	text-color=#ebdbb2ff
-	bar-fill-color=#fabd2fff
-	bar-empty-color=#504945ff
-	muted-color=#7c6f64ff
+	background-color=#222b30f2
+	border-color=#3e474cff
+	text-color=#bde6fbff
+	bar-fill-color=#add3e7ff
+	bar-empty-color=#1d262bff
+	muted-color=#718a96ff
 	backdrop-color=#00000080
 
 	sink-label=VOLUME
