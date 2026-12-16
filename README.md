@@ -124,6 +124,7 @@ sink-label=VOLUME
 source-label=Microphone
 bar-width=180
 bar-height=10
+bar-radius=5
 label-width=15
 volume-step=5
 max-volume=100

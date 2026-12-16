@@ -114,6 +114,12 @@ ignored. Values may be surrounded by whitespace.
 
 	Default: 10
 
+*bar-radius*=_px_
+	Corner radius of the volume bar in pixels. Values larger than half the
+	bar height are clamped.
+
+	Default: 5
+
 *label-width*=_n_
 	Width of the label column in character cells. Longer labels are
 	ellipsized.
@@ -264,6 +270,7 @@ bottom-left.
 	source-label=Microphone
 	bar-width=180
 	bar-height=10
+	bar-radius=5
 	label-width=15
 	volume-step=5
 	max-volume=100
