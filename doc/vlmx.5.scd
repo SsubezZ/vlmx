@@ -375,10 +375,12 @@ bottom-left.
 - Mouse wheel over any part of a row: adjust that row's volume.
 - Mouse wheel elsewhere: scroll the list (or everywhere when
   *wheel-adjusts-volume* is 0).
-- Up/Down: select a row. Left/Right: adjust volume (hold Shift for 1%
-  steps). *m*: toggle mute on the selected row. Page Up/Page Down: scroll.
-  Home/End: scroll to top/bottom.
-- Holding an arrow key or Page Up/Page Down repeats the action.
+- Up/Down or *k*/*j*: select a row. Left/Right or *h*/*l*: adjust volume
+  (hold Shift for 1% steps). *m*: toggle mute on the selected row.
+  Space: play/pause. *comma*/*period*: previous/next track.
+  Page Up/Page Down: scroll. Home/End: scroll to top/bottom.
+- Holding an arrow, *k*/*j*/*h*/*l*, or Page Up/Page Down repeats the
+  action.
 - Escape or left click on the backdrop: dismiss the mixer and exit.
 
 # EXAMPLES
