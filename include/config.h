@@ -1,0 +1,65 @@
+#ifndef VLMX_CONFIG_H
+#define VLMX_CONFIG_H
+
+#include <pango/pango.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "types.h"
+
+#include "wlr-layer-shell-unstable-v1-client-protocol.h"
+
+struct vlmx_config {
+	char *font;
+	PangoFontDescription *font_desc;
+
+	int width;
+	int max_height;
+	struct vlmx_directional padding;
+	struct vlmx_directional margin;
+	int border_size;
+	struct vlmx_directional border_radius;
+
+	uint32_t background_color;
+	uint32_t border_color;
+	uint32_t text_color;
+	uint32_t bar_fill_color;
+	uint32_t bar_empty_color;
+	uint32_t muted_color;
+	uint32_t hover_color;
+	uint32_t selected_color;
+	uint32_t backdrop_color;
+
+	char *bar_fill_char;
+	char *bar_empty_char;
+	int bar_size;
+	int label_width;
+	int row_spacing;
+	int section_spacing;
+	char *percent_suffix;
+	char *mute_text;
+
+	char *sink_label;
+	char *source_label;
+
+	int volume_step;
+	int scroll_step;
+	int max_volume;
+
+	bool close_on_click_outside;
+	bool show_sink;
+	bool show_streams;
+	bool show_source;
+	bool wheel_adjusts_volume;
+
+	char *output;
+	uint32_t layer;
+	uint32_t anchor;
+};
+
+void config_init_defaults(struct vlmx_config *config);
+void config_finish(struct vlmx_config *config);
+bool config_load_file(struct vlmx_config *config, const char *path);
+char *config_default_path(void);
+
+#endif

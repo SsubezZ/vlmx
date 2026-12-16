@@ -1,0 +1,67 @@
+#ifndef VLMX_TYPES_H
+#define VLMX_TYPES_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define VL_MAX_LABEL 128
+#define VL_MAX_NAME 256
+
+enum vlmx_row_kind {
+	VL_ROW_SINK,
+	VL_ROW_STREAM,
+	VL_ROW_SOURCE,
+	VL_ROW_MESSAGE,
+};
+
+struct vlmx_key {
+	enum vlmx_row_kind kind;
+	uint32_t index;
+	bool valid;
+};
+
+static inline bool vlmx_key_eq(struct vlmx_key a, struct vlmx_key b) {
+	return a.valid && b.valid && a.kind == b.kind && a.index == b.index;
+}
+
+static inline struct vlmx_key vlmx_key_none(void) {
+	return (struct vlmx_key){0};
+}
+
+static inline bool vlmx_key_is_interactive(struct vlmx_key key) {
+	return key.valid && key.kind != VL_ROW_MESSAGE;
+}
+
+struct vlmx_directional {
+	int top;
+	int right;
+	int bottom;
+	int left;
+};
+
+struct vlmx_audio_device {
+	bool present;
+	uint32_t index;
+	int channels;
+	int volume;
+	bool mute;
+};
+
+struct vlmx_audio_stream {
+	uint32_t index;
+	char label[VL_MAX_LABEL];
+	int channels;
+	int volume;
+	bool mute;
+};
+
+struct vlmx_audio_snapshot {
+	bool ready;
+	struct vlmx_audio_device sink;
+	struct vlmx_audio_device source;
+	struct vlmx_audio_stream *streams;
+	size_t stream_count;
+};
+
+#endif

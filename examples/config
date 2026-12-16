@@ -1,0 +1,57 @@
+# vlmx example configuration
+# Copy to ~/.config/vlmx/config (or $XDG_CONFIG_HOME/vlmx/config).
+# See vlmx(5) for the full reference.
+
+# Appearance
+font=monospace 11
+# width=0 gives the natural width; a larger value adds space between the bar
+# and the right-aligned percentage column.
+width=0
+# Maximum panel height in pixels; 0 means no explicit limit.
+max-height=0
+# Directional values: top,right,bottom,left (CSS margin shorthand).
+padding=12,16
+margin=8
+border-size=1
+border-radius=8
+
+background-color=#1d2021f2
+border-color=#504945ff
+text-color=#ebdbb2ff
+bar-fill-color=#fabd2fff
+bar-empty-color=#504945ff
+muted-color=#7c6f64ff
+hover-color=#ffffff14
+selected-color=#ffffff24
+backdrop-color=#00000080
+
+# Mixer
+bar-size=19
+bar-fill-char=0
+bar-empty-char=-
+label-width=15
+row-spacing=2
+section-spacing=10
+percent-suffix=
+mute-text=MUTE
+sink-label=VOLUME
+source-label=Microphone
+volume-step=5
+scroll-step=40
+max-volume=200
+
+# Behavior
+close-on-click-outside=1
+show-sink=1
+show-streams=1
+show-source=1
+wheel-adjusts-volume=1
+
+# Layout
+# Empty output lets the compositor choose the focused output.
+output=
+layer=overlay
+anchor=center
+
+# Read additional configuration files; globs and ~ are supported.
+# include=~/.config/vlmx/colors.d/*
