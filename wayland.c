@@ -528,8 +528,7 @@ static void update_hover(struct vlmx_seat *seat) {
 		size_t idx;
 		if (row_at(state, seat->pointer.x, seat->pointer.y, &idx)) {
 			if (key_for_row(&state->rows[idx], &new_hover)) {
-				struct vlmx_row *row = &state->rows[idx];
-				pointer_cursor = seat->pointer.x >= row->bar_x;
+				pointer_cursor = true;
 			}
 		}
 	}
