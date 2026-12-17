@@ -66,6 +66,9 @@ show-streams=1
 # sets all child volumes and carries the media controls; children stay
 # individually adjustable.
 group-streams=1
+# Keep a stream row briefly after it disappears (for example a browser
+# recreating its stream on resume) so the panel does not jump or resize.
+stream-hold-ms=1500
 show-source=1
 show-source-streams=1
 # Wheel over any part of a row adjusts its volume; 0 always scrolls the list.

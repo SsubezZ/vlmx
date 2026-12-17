@@ -125,6 +125,14 @@ overflowing list. Set `wheel-adjusts-volume=0` to make the wheel always scroll
 the list. Set `show-bar=0` to hide volume bars while keeping labels,
 percentages, and row-wide wheel volume control.
 
+When an application briefly drops a playback stream (for example a browser
+recreating it when playback resumes), vlmx keeps that row for
+`stream-hold-ms` milliseconds (default 1500) so the panel does not resize or
+jump and the selection returns to the same stream. Held rows are dimmed and
+show `PAUSED`. While a matching MPRIS media player is still running, the row
+is kept until that player exits, mirroring swaync's persistent media widget.
+Set `stream-hold-ms=0` to remove rows immediately.
+
 ## Configuration
 
 The configuration file is optional and lives at:

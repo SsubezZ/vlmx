@@ -271,7 +271,8 @@ static int run_mixer(const struct vlmx_config_override *overrides,
 		}
 		if (media_idx >= 0 && (fds[media_idx].revents & POLLIN)) {
 			media_handle_wakeup(state.media);
-			if (state.visible) {
+			if (state.visible &&
+					state_media_controls_visible(&state)) {
 				state_mark_panel_dirty(&state);
 			}
 		}

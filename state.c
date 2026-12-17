@@ -29,6 +29,7 @@ void state_init(struct vlmx_state *state) {
 	state->media_pressed = vlmx_key_none();
 	state->media_pressed_button = -1;
 	state->next_group_id = 1;
+	memset(state->held_streams, 0, sizeof(state->held_streams));
 
 	state->scratch_surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,
 		1, 1);
@@ -78,6 +79,10 @@ void state_finish(struct vlmx_state *state) {
 	state->group_ids = NULL;
 	state->group_id_count = 0;
 	state->group_id_capacity = 0;
+	free(state->last_streams);
+	state->last_streams = NULL;
+	state->last_stream_count = 0;
+	state->last_stream_capacity = 0;
 	config_finish(&state->config);
 }
 
@@ -250,6 +255,7 @@ static bool rows_equal(const struct vlmx_row *a, size_t a_count,
 				a[i].group_id != b[i].group_id ||
 				a[i].child_count != b[i].child_count ||
 				a[i].media_controls != b[i].media_controls ||
+				a[i].held != b[i].held ||
 				a[i].volume != b[i].volume || a[i].mute != b[i].mute ||
 				strcmp(a[i].label, b[i].label) != 0 ||
 				memcmp(&a[i].media_target, &b[i].media_target,
@@ -389,6 +395,126 @@ static void strip_app_prefix(char *label) {
 	memmove(label, rest, strlen(rest) + 1);
 }
 
+static void stream_hold_key(const struct vlmx_audio_stream *stream,
+		char *out, size_t out_size) {
+	// Key holds by application identity only. Tab/media names change when a
+	// browser recreates a stream, and a changed name must still match the
+	// held row instead of briefly showing both and expanding the group.
+	stream_identity(stream, out, out_size);
+}
+
+static struct vlmx_held_stream *slot_for_held_stream(
+		struct vlmx_state *state) {
+	for (int i = 0; i < VLMX_MAX_OVERRIDES; i++) {
+		if (!state->held_streams[i].valid) {
+			return &state->held_streams[i];
+		}
+	}
+	struct vlmx_held_stream *oldest = &state->held_streams[0];
+	for (int i = 1; i < VLMX_MAX_OVERRIDES; i++) {
+		if (state->held_streams[i].expires_ms < oldest->expires_ms) {
+			oldest = &state->held_streams[i];
+		}
+	}
+	return oldest;
+}
+
+static void hold_stream(struct vlmx_state *state,
+		const struct vlmx_audio_stream *stream, const char *key,
+		uint64_t expires_ms) {	struct vlmx_held_stream *held = NULL;
+	for (int i = 0; i < VLMX_MAX_OVERRIDES; i++) {
+		struct vlmx_held_stream *candidate = &state->held_streams[i];
+		if (candidate->valid && candidate->index == stream->index &&
+				strcmp(candidate->key, key) == 0) {
+			held = candidate;
+			break;
+		}
+	}
+	if (held == NULL) {
+		held = slot_for_held_stream(state);
+		memset(held, 0, sizeof(*held));
+		snprintf(held->key, sizeof(held->key), "%s", key);
+		held->valid = true;
+	}
+	held->index = stream->index;
+	held->volume = stream->volume;
+	held->mute = stream->mute;
+	held->media_target = stream->media_target;
+	snprintf(held->label, sizeof(held->label), "%s", stream->label);
+	held->expires_ms = expires_ms;
+}
+
+static bool held_target_has_identity(
+		const struct vlmx_held_stream *held) {
+	const struct vlmx_media_target *target = &held->media_target;
+	return target->app_name[0] != '\0' ||
+		target->app_binary[0] != '\0' ||
+		target->app_id[0] != '\0' ||
+		target->media_name[0] != '\0';
+}
+
+// Mimic swaync's MPRIS widget: keep a row alive while its player exists.
+static bool held_player_alive(struct vlmx_state *state,
+		const struct vlmx_held_stream *held) {
+	if (state->media == NULL || !held_target_has_identity(held)) {
+		return false;
+	}
+	bool has_player = false;
+	media_target_status(state->media, &held->media_target,
+		&has_player, NULL);
+	return has_player;
+}
+
+static bool prune_held_streams(struct vlmx_state *state, uint64_t now) {
+	bool removed = false;
+	for (int i = 0; i < VLMX_MAX_OVERRIDES; i++) {
+		struct vlmx_held_stream *held = &state->held_streams[i];
+		if (!held->valid || now < held->expires_ms) {
+			continue;
+		}
+		if (state->config.stream_hold_ms > 0 &&
+				held_player_alive(state, held)) {
+			held->expires_ms = now +
+				(uint64_t)state->config.stream_hold_ms;
+			continue;
+		}
+		memset(held, 0, sizeof(*held));
+		removed = true;
+	}
+	return removed;
+}
+
+static void remap_key_index(struct vlmx_state *state, uint32_t old_index,
+		uint32_t new_index) {
+	struct vlmx_key *keys[] = {&state->selected, &state->hovered,
+		&state->drag_key, &state->press_mute_key,
+		&state->media_hovered, &state->media_pressed};
+	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+		if (keys[i]->valid && keys[i]->kind == VL_ROW_STREAM &&
+				keys[i]->index == old_index) {
+			keys[i]->index = new_index;
+		}
+	}
+}
+
+static void remember_streams(struct vlmx_state *state,
+		const struct vlmx_audio_stream *streams, size_t count) {
+	if (count > state->last_stream_capacity) {
+		struct vlmx_audio_stream *grown = realloc(state->last_streams,
+			count * sizeof(*grown));
+		if (grown == NULL) {
+			return;
+		}
+		state->last_streams = grown;
+		state->last_stream_capacity = count;
+	}
+	if (count > 0) {
+		memcpy(state->last_streams, streams,
+			count * sizeof(*state->last_streams));
+	}
+	state->last_stream_count = count;
+}
+
 static void effective_stream_values(struct vlmx_state *state,
 		const struct vlmx_audio_stream *stream, int *volume,
 		bool *mute) {
@@ -408,12 +534,6 @@ static void effective_stream_values(struct vlmx_state *state,
 	}
 }
 
-struct stream_group {
-	char identity[VL_MAX_NAME * 2];
-	size_t first;
-	size_t count;
-};
-
 static void append_flat_stream_rows(struct vlmx_state *state,
 		const struct vlmx_audio_snapshot *snapshot,
 		struct vlmx_row **rows, size_t *count, size_t *capacity) {
@@ -425,12 +545,19 @@ static void append_flat_stream_rows(struct vlmx_state *state,
 			.media_target = snapshot->streams[i].media_target,
 			.volume = snapshot->streams[i].volume,
 			.mute = snapshot->streams[i].mute,
+			.held = snapshot->streams[i].held,
 		};
 		stream_row_label(snapshot->streams, snapshot->stream_count, i,
 			row.label, sizeof(row.label));
 		append_row(state, rows, count, capacity, row);
 	}
 }
+
+struct stream_group {
+	char identity[VL_MAX_NAME * 2];
+	size_t first;
+	size_t count;
+};
 
 static void append_stream_rows(struct vlmx_state *state,
 		const struct vlmx_audio_snapshot *snapshot,
@@ -530,6 +657,7 @@ static void append_stream_rows(struct vlmx_state *state,
 					snapshot->streams[i].media_target,
 				.volume = snapshot->streams[i].volume,
 				.mute = snapshot->streams[i].mute,
+				.held = snapshot->streams[i].held,
 			};
 			stream_row_label(snapshot->streams,
 				snapshot->stream_count, i, row.label,
@@ -600,6 +728,160 @@ bool state_sync_rows(struct vlmx_state *state) {
 
 	uint64_t now = vlmx_now_ms();
 	prune_overrides(state, now, NULL);
+	prune_held_streams(state, now);
+	if (state->config.stream_hold_ms == 0) {
+		memset(state->held_streams, 0, sizeof(state->held_streams));
+	}
+
+	uint64_t hold_expires = now + (uint64_t)state->config.stream_hold_ms;
+
+	for (int i = 0; i < VLMX_MAX_OVERRIDES; i++) {
+		state->held_streams[i].matched = false;
+	}
+
+	// Detect streams that vanished since the last snapshot so they can be
+	// kept as placeholders across a transient pause/resume. A stream is
+	// considered gone when its PulseAudio index is no longer in the
+	// snapshot; this works even when several tabs share an app/media
+	// identity.
+	if (state->config.stream_hold_ms > 0) {
+		for (size_t i = 0; i < state->last_stream_count; i++) {
+			const struct vlmx_audio_stream *prev =
+				&state->last_streams[i];
+			bool present = false;
+			for (size_t j = 0; j < snapshot.stream_count; j++) {
+				if (snapshot.streams[j].index == prev->index) {
+					present = true;
+					break;
+				}
+			}
+			if (present) {
+				continue;
+			}
+			char key[VL_MAX_NAME * 3];
+			stream_hold_key(prev, key, sizeof(key));
+			hold_stream(state, prev, key, hold_expires);
+		}
+	}
+
+	// Build the effective stream list: live streams plus placeholders
+	// for held streams that are not currently present. Grouping uses
+	// this list, so a transient disappearance does not churn the parent
+	// row or resize the panel.
+	struct vlmx_audio_stream *effective = NULL;
+	size_t effective_count = 0;
+	size_t effective_cap = snapshot.stream_count + VLMX_MAX_OVERRIDES;
+	if (effective_cap > 0) {
+		effective = calloc(effective_cap, sizeof(*effective));
+	}
+	if (effective != NULL) {
+		for (size_t i = 0; i < snapshot.stream_count; i++) {
+			effective[effective_count] = snapshot.streams[i];
+			effective[effective_count].held = false;
+			char key[VL_MAX_NAME * 3];
+			stream_hold_key(&snapshot.streams[i], key, sizeof(key));
+			size_t live_count = 0;
+			for (size_t j = 0; j < snapshot.stream_count; j++) {
+				char other[VL_MAX_NAME * 3];
+				stream_hold_key(&snapshot.streams[j], other,
+					sizeof(other));
+				if (strcmp(key, other) == 0) {
+					live_count++;
+				}
+			}
+			// Count streams with this identity that were already live
+			// before this update. Fallback matching is only allowed when
+			// more streams are live now than survived, i.e. something
+			// came back. Otherwise a placeholder would be absorbed by a
+			// sibling while another stream is still missing, shrinking
+			// the group.
+			size_t survivors = 0;
+			for (size_t j = 0; j < state->last_stream_count; j++) {
+				char other[VL_MAX_NAME * 3];
+				stream_hold_key(&state->last_streams[j], other,
+					sizeof(other));
+				if (strcmp(key, other) != 0) {
+					continue;
+				}
+				for (size_t k = 0; k < snapshot.stream_count; k++) {
+					if (snapshot.streams[k].index ==
+							state->last_streams[j].index) {
+						survivors++;
+						break;
+					}
+				}
+			}
+			bool allow_fallback = live_count > survivors;
+			// Prefer a held entry with the same index; otherwise fall
+			// back to any unmatched entry with the same identity.
+			struct vlmx_held_stream *held = NULL;
+			for (int pass = 0; pass < 2 && held == NULL; pass++) {
+				for (int h = 0; h < VLMX_MAX_OVERRIDES; h++) {
+					struct vlmx_held_stream *candidate =
+						&state->held_streams[h];
+					if (!candidate->valid || candidate->matched ||
+							strcmp(candidate->key, key) != 0) {
+						continue;
+					}
+					if (pass == 0 && candidate->index !=
+							snapshot.streams[i].index) {
+						continue;
+					}
+					if (pass == 1 && !allow_fallback) {
+						continue;
+					}
+					held = candidate;
+					break;
+				}
+			}
+			if (held != NULL) {
+				// Stream reappeared with a (possibly) new index:
+				// move any key anchored to the old row to the new
+				// one, then refresh the hold entry.
+				held->matched = true;
+				remap_key_index(state, held->index,
+					snapshot.streams[i].index);
+				held->index = snapshot.streams[i].index;
+				held->volume = snapshot.streams[i].volume;
+				held->mute = snapshot.streams[i].mute;
+				held->media_target =
+					snapshot.streams[i].media_target;
+				snprintf(held->label, sizeof(held->label), "%s",
+					snapshot.streams[i].label);
+				held->expires_ms = hold_expires;
+			}
+			effective_count++;
+		}
+		for (int i = 0; i < VLMX_MAX_OVERRIDES; i++) {
+			struct vlmx_held_stream *held = &state->held_streams[i];
+			if (!held->valid || held->matched ||
+					now >= held->expires_ms) {
+				continue;
+			}
+			effective[effective_count] = (struct vlmx_audio_stream){
+				.index = held->index,
+				.media_target = held->media_target,
+				.volume = held->volume,
+				.mute = held->mute,
+				.held = true,
+			};
+			snprintf(effective[effective_count].label,
+				sizeof(effective[effective_count].label), "%s",
+				held->label);
+			effective_count++;
+		}
+		if (effective_count > 1) {
+			qsort(effective, effective_count, sizeof(*effective),
+				stream_index_cmp);
+		}
+	}
+	remember_streams(state, snapshot.streams, snapshot.stream_count);
+
+	struct vlmx_audio_snapshot view = snapshot;
+	if (effective != NULL) {
+		view.streams = effective;
+		view.stream_count = effective_count;
+	}
 
 	struct vlmx_row *new_rows = NULL;
 	size_t new_count = 0;
@@ -616,7 +898,7 @@ bool state_sync_rows(struct vlmx_state *state) {
 			state->config.sink_label);
 		append_row(state, &new_rows, &new_count, &new_cap, row);
 	}
-	append_stream_rows(state, &snapshot, &new_rows, &new_count,
+	append_stream_rows(state, &view, &new_rows, &new_count,
 		&new_cap);
 	if (state->config.show_source && snapshot.source.present) {
 		struct vlmx_row row = {
@@ -657,6 +939,7 @@ bool state_sync_rows(struct vlmx_state *state) {
 	}
 
 	audio_snapshot_free(&snapshot);
+	free(effective);
 
 	// Drop flags on overrides that have been confirmed by the server, and
 	// remove overrides that no longer match anything.
@@ -737,6 +1020,25 @@ void state_mark_panel_dirty(struct vlmx_state *state) {
 	if (state->panel != NULL) {
 		surface_mark_dirty(state->panel);
 	}
+}
+
+bool state_media_controls_visible(const struct vlmx_state *state) {
+	if (!state->config.show_media_controls) {
+		return false;
+	}
+	for (size_t i = 0; i < state->row_count; i++) {
+		const struct vlmx_row *row = &state->rows[i];
+		if (!row->media_controls || row->held) {
+			continue;
+		}
+		struct vlmx_key key = {.kind = row->kind, .index = row->index,
+			.valid = true};
+		if (vlmx_key_eq(key, state->hovered) ||
+				vlmx_key_eq(key, state->selected)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 static void reset_pointer_state(struct vlmx_state *state) {
@@ -858,7 +1160,7 @@ static struct vlmx_row *row_by_index(struct vlmx_state *state, size_t idx) {
 void state_set_row_volume(struct vlmx_state *state, size_t row_idx,
 		int volume) {
 	struct vlmx_row *row = row_by_index(state, row_idx);
-	if (row == NULL || row->kind == VL_ROW_MESSAGE) {
+	if (row == NULL || row->kind == VL_ROW_MESSAGE || row->held) {
 		return;
 	}
 	volume = clamp_int(volume, 0,
@@ -899,7 +1201,7 @@ void state_adjust_row_volume(struct vlmx_state *state, size_t row_idx,
 
 void state_toggle_row_mute(struct vlmx_state *state, size_t row_idx) {
 	struct vlmx_row *row = row_by_index(state, row_idx);
-	if (row == NULL || row->kind == VL_ROW_MESSAGE) {
+	if (row == NULL || row->kind == VL_ROW_MESSAGE || row->held) {
 		return;
 	}
 	bool mute = !row->mute;
@@ -966,7 +1268,7 @@ static void ensure_selected_visible(struct vlmx_state *state) {
 }
 
 static bool row_is_interactive(const struct vlmx_row *row) {
-	return row->kind != VL_ROW_MESSAGE;
+	return row->kind != VL_ROW_MESSAGE && !row->held;
 }
 
 void state_select_step(struct vlmx_state *state, int dir) {
@@ -1250,6 +1552,20 @@ int state_next_timeout_ms(struct vlmx_state *state) {
 			timeout = scroll_timeout;
 		}
 	}
+	if (state->config.stream_hold_ms > 0) {
+		uint64_t now = vlmx_now_ms();
+		for (int i = 0; i < VLMX_MAX_OVERRIDES; i++) {
+			struct vlmx_held_stream *held = &state->held_streams[i];
+			if (!held->valid || held->matched) {
+				continue;
+			}
+			int hold_timeout = held->expires_ms > now ?
+				(int)(held->expires_ms - now) : 0;
+			if (timeout < 0 || hold_timeout < timeout) {
+				timeout = hold_timeout;
+			}
+		}
+	}
 	return timeout;
 }
 
@@ -1267,7 +1583,8 @@ void state_tick(struct vlmx_state *state) {
 
 	bool removed = false;
 	prune_overrides(state, now, &removed);
-	if (removed) {
+	bool held_removed = prune_held_streams(state, now);
+	if (removed || held_removed) {
 		bool changed = state_sync_rows(state);
 		if (changed || state->visible) {
 			state_panel_content_changed(state);

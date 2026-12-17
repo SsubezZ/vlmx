@@ -303,6 +303,18 @@ Command-line overrides are applied after the file and remain active when
 
 	Default: 1
 
+*stream-hold-ms*=_milliseconds_
+	Keep a playback stream's row for this long after the stream disappears
+	from the audio server, for example while a browser pauses playback and
+	recreates the stream on resume. While a matching MPRIS media player is
+	still running, the row is kept until that player exits, mirroring the
+	persistent media widget used by swaync. During the hold the row stays
+	in place (dimmed, showing PAUSED) so the panel does not resize or jump,
+	and the selection is restored to the same stream when it comes back.
+	Set to 0 to remove rows immediately.
+
+	Default: 1500
+
 *show-source*=_0|1_
 	Show the default source (microphone) row.
 
