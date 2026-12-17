@@ -28,6 +28,9 @@ hover-color=#add3e726
 selected-color=#add3e740
 
 # Mixer
+# Show previous, play/pause and next buttons inside hovered or selected
+# playback stream rows.
+show-media-controls=1
 # Draw the volume bar; 0 leaves labels and percentages only.
 show-bar=1
 # Bar dimensions in pixels.

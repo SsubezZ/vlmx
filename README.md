@@ -25,6 +25,8 @@ subscriptions.
 - Centered overlay with a transparent click-catching backdrop
 - Default sink, one row per playback stream, default source, and one row per
   recording stream
+- Previous, play/pause and next buttons inside hovered or selected playback
+  stream rows, styled with the row colors and borders
 - Continuous pixel-based Cairo volume bars and percentages placed after the bar
 - Click/drag bars, row-wide mouse wheel volume, scrolling, mute toggling
 - Keyboard navigation: Up/Down to select, Left/Right to adjust, `m` to mute
@@ -49,6 +51,7 @@ subscriptions.
 - wayland-client, wayland-protocols, wayland-scanner
 - cairo, pango, pangocairo
 - libpulse (PulseAudio or PipeWire's pipewire-pulse)
+- playerctl (libplayerctl) and MPRIS players for the media buttons
 - scdoc (optional, for building man pages)
 
 ## Build and install
@@ -87,6 +90,7 @@ There is no systemd service to install.
 
 | Input | Action |
 | --- | --- |
+| Left click a stream media button | Previous, play/pause, or next for the matching MPRIS player |
 | Left click / drag on a bar | Set that row's volume (maps to 0..its `max-volume-*` limit) |
 | Wheel over a row | Adjust that row's volume by `volume-step` |
 | Wheel elsewhere | Scroll the list when it overflows |
@@ -144,6 +148,7 @@ bar-border-color=#00000000
 muted-color=#718a96ff
 sink-label=VOLUME
 source-label=Microphone
+show-media-controls=1
 show-bar=1
 bar-width=180
 bar-height=8

@@ -210,6 +210,7 @@ void config_init_defaults(struct vlmx_config *config) {
 	config->selected_color = 0xADD3E740;
 
 	config->show_bar = true;
+	config->show_media_controls = true;
 	config->bar_width = 180;
 	config->bar_height = 8;
 	config->bar_radius = 2;
@@ -317,6 +318,8 @@ bool config_apply_option(struct vlmx_config *config, const char *name,
 		return parse_color(value, &config->selected_color);
 	} else if (strcmp(name, "show-bar") == 0) {
 		return parse_bool(value, &config->show_bar);
+	} else if (strcmp(name, "show-media-controls") == 0) {
+		return parse_bool(value, &config->show_media_controls);
 	} else if (strcmp(name, "bar-width") == 0) {
 		return parse_int_ge(value, &config->bar_width, 1, 10000);
 	} else if (strcmp(name, "bar-height") == 0) {

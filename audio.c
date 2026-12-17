@@ -217,6 +217,25 @@ static void proplist_label(const pa_proplist *proplist, uint32_t index,
 	snprintf(out, out_size, "%s", label);
 }
 
+static void proplist_copy_value(const pa_proplist *proplist,
+		const char *key, char *out, size_t out_size) {
+	const char *value = proplist_nonempty(proplist, key);
+	snprintf(out, out_size, "%s", value != NULL ? value : "");
+}
+
+static void proplist_target(const pa_proplist *proplist,
+		struct vlmx_media_target *target) {
+	memset(target, 0, sizeof(*target));
+	proplist_copy_value(proplist, PA_PROP_APPLICATION_NAME,
+		target->app_name, sizeof(target->app_name));
+	proplist_copy_value(proplist, PA_PROP_APPLICATION_PROCESS_BINARY,
+		target->app_binary, sizeof(target->app_binary));
+	proplist_copy_value(proplist, PA_PROP_APPLICATION_ID,
+		target->app_id, sizeof(target->app_id));
+	proplist_copy_value(proplist, PA_PROP_MEDIA_NAME,
+		target->media_name, sizeof(target->media_name));
+}
+
 static struct vlmx_audio_stream *find_stream_locked(struct vlmx_audio *audio,
 		uint32_t index) {
 	for (size_t i = 0; i < audio->stream_count; i++) {
@@ -248,6 +267,7 @@ static void upsert_stream_locked(struct vlmx_audio *audio,
 	}
 	proplist_label(info->proplist, info->index, stream->label,
 		sizeof(stream->label));
+	proplist_target(info->proplist, &stream->media_target);
 	stream->channels = info->volume.channels > 0 ?
 		info->volume.channels : 1;
 	stream->volume = cvolume_percent(&info->volume);
@@ -301,6 +321,7 @@ static void upsert_source_stream_locked(struct vlmx_audio *audio,
 	}
 	proplist_label(info->proplist, info->index, stream->label,
 		sizeof(stream->label));
+	proplist_target(info->proplist, &stream->media_target);
 	stream->channels = info->volume.channels > 0 ?
 		info->volume.channels : 1;
 	stream->volume = cvolume_percent(&info->volume);

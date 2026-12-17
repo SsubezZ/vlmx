@@ -25,6 +25,7 @@ cairo = dependency('cairo')
 pango = dependency('pango')
 pangocairo = dependency('pangocairo')
 pulse = dependency('libpulse')
+playerctl = dependency('playerctl')
 
 subdir('protocol')
 
@@ -33,6 +34,7 @@ src_files = [
 	'config.c',
 	'ipc.c',
 	'main.c',
+	'media.c',
 	'pool-buffer.c',
 	'render.c',
 	'state.c',
@@ -43,7 +45,7 @@ executable(
 	'vlmx',
 	src_files,
 	include_directories: vlmx_inc,
-	dependencies: [wayland_client, cairo, pango, pangocairo, pulse],
+	dependencies: [wayland_client, cairo, pango, pangocairo, pulse, playerctl],
 	install: true,
 )
 

@@ -36,6 +36,7 @@ struct vlmx_config {
 	uint32_t selected_color;
 
 	bool show_bar;
+	bool show_media_controls;
 	int bar_width;
 	int bar_height;
 	int bar_radius;

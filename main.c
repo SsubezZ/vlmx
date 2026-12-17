@@ -140,6 +140,7 @@ static int run_mixer(const struct vlmx_config_override *overrides,
 	sigset_t mask = control_signal_mask();
 	state.signal_fd = signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC);
 	state.audio = audio_create();
+	state.media = media_create();
 
 	wait_for_initial_audio(&state);
 	state_show(&state);
@@ -165,10 +166,10 @@ static int run_mixer(const struct vlmx_config_override *overrides,
 			timeout = audio_timeout;
 		}
 
-		struct pollfd fds[4];
+		struct pollfd fds[5];
 		int nfds = 0;
 		int signal_idx = -1, wayland_idx = -1;
-		int ipc_idx = -1, audio_idx = -1;
+		int ipc_idx = -1, audio_idx = -1, media_idx = -1;
 		if (state.signal_fd >= 0) {
 			signal_idx = nfds;
 			fds[nfds++] = (struct pollfd){
@@ -193,6 +194,14 @@ static int run_mixer(const struct vlmx_config_override *overrides,
 			audio_idx = nfds;
 			fds[nfds++] = (struct pollfd){
 				.fd = audio_fd,
+				.events = POLLIN,
+			};
+		}
+		int media_fd = media_get_fd(state.media);
+		if (media_fd >= 0) {
+			media_idx = nfds;
+			fds[nfds++] = (struct pollfd){
+				.fd = media_fd,
 				.events = POLLIN,
 			};
 		}
@@ -258,6 +267,12 @@ static int run_mixer(const struct vlmx_config_override *overrides,
 			bool changed = state_sync_rows(&state);
 			if (changed && state.visible) {
 				state_panel_content_changed(&state);
+			}
+		}
+		if (media_idx >= 0 && (fds[media_idx].revents & POLLIN)) {
+			media_handle_wakeup(state.media);
+			if (state.visible) {
+				state_mark_panel_dirty(&state);
 			}
 		}
 		state_tick(&state);

@@ -8,6 +8,8 @@
 #define M_PI 3.14159265358979323846
 #endif
 
+#define ROW_RADIUS 4.0
+
 static void set_source_color(cairo_t *cairo, uint32_t color) {
 	double r = ((color >> 24) & 0xFF) / 255.0;
 	double g = ((color >> 16) & 0xFF) / 255.0;
@@ -183,6 +185,18 @@ static bool row_hovered(const struct vlmx_state *state,
 	return state->dragging && vlmx_key_eq(key, state->drag_key);
 }
 
+static bool row_media_visible(const struct vlmx_state *state,
+		const struct vlmx_row *row) {
+	if (!state->config.show_media_controls ||
+			row->kind != VL_ROW_STREAM) {
+		return false;
+	}
+	struct vlmx_key key = {.kind = row->kind, .index = row->index,
+		.valid = true};
+	return vlmx_key_eq(key, state->hovered) ||
+		vlmx_key_eq(key, state->selected);
+}
+
 static bool state_uses_long_label_width(struct vlmx_state *state,
 		PangoContext *pango, double normal_col_w) {
 	struct vlmx_config *config = &state->config;
@@ -266,11 +280,12 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 	int border = config->border_size * 2;
 	int column_gaps = config->show_bar ?
 		config->column_spacing * 2 : config->column_spacing;
-	out->natural_width = border + config->padding.left +
-		config->padding.right + config->row_padding.left +
+	int row_natural_w = config->row_padding.left +
 		config->row_padding.right +
 		(int)ceil(out->label_col_w + out->bar_w +
 			out->percent_col_w) + column_gaps;
+	out->natural_width = border + config->padding.left +
+		config->padding.right + row_natural_w;
 	out->natural_height = border + config->padding.top +
 		config->padding.bottom + out->content_h;
 }
@@ -303,6 +318,8 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 	if (layout.inner_h < 0) {
 		layout.inner_h = 0;
 	}
+	int row_h = layout.line_h + config->row_padding.top +
+		config->row_padding.bottom;
 	layout.scroll_max = layout.content_h > layout.inner_h ?
 		layout.content_h - layout.inner_h : 0;
 	if (state->scroll_offset > layout.scroll_max) {
@@ -321,8 +338,6 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 	double bar_x = content_x + layout.label_col_w +
 		config->column_spacing;
 	double percent_x = content_x + content_w - layout.percent_col_w;
-	int row_h = layout.line_h + config->row_padding.top +
-		config->row_padding.bottom;
 	int y = 0;
 	int prev_group = -1;
 	for (size_t i = 0; i < state->row_count; i++) {
@@ -358,6 +373,50 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 		row->bar_w = layout.bar_w;
 		row->percent_x = percent_x;
 		row->percent_w = layout.percent_col_w;
+		for (int b = 0; b < VL_MEDIA_BUTTON_COUNT; b++) {
+			row->media_buttons[b] = (struct vlmx_rect){0};
+		}
+		if (row_media_visible(state, row)) {
+			double gap = 4.0;
+			double button = layout.line_h;
+			double controls_w = VL_MEDIA_BUTTON_COUNT * button +
+				(VL_MEDIA_BUTTON_COUNT - 1) * gap;
+			if (controls_w > content_w) {
+				button = (content_w -
+					(VL_MEDIA_BUTTON_COUNT - 1) * gap) /
+					VL_MEDIA_BUTTON_COUNT;
+				if (button < 0) {
+					button = 0;
+				}
+				controls_w = VL_MEDIA_BUTTON_COUNT * button +
+					(VL_MEDIA_BUTTON_COUNT - 1) * gap;
+			}
+			if (button >= 4.0) {
+				double start = content_x + content_w - controls_w;
+				for (int b = 0; b < VL_MEDIA_BUTTON_COUNT; b++) {
+					row->media_buttons[b] =
+						(struct vlmx_rect){
+						.x = start + b * (button + gap),
+						.y = config->row_padding.top,
+						.w = button,
+						.h = layout.line_h,
+					};
+				}
+				row->percent_x = start - config->column_spacing -
+					layout.percent_col_w;
+				if (row->percent_x < content_x) {
+					row->percent_x = content_x;
+				}
+				double max_bar = row->percent_x -
+					config->column_spacing - bar_x;
+				if (max_bar < 0) {
+					max_bar = 0;
+				}
+				if (row->bar_w > max_bar) {
+					row->bar_w = max_bar;
+				}
+			}
+		}
 		y += row_h;
 	}
 	state->layout = layout;
@@ -499,6 +558,127 @@ static void draw_bar(cairo_t *cairo, struct vlmx_config *config,
 		outer_radius, border_n, config->bar_border_color);
 }
 
+static void draw_media_icon(cairo_t *cairo, int button, bool playing,
+		double cx, double cy, double size, uint32_t color) {
+	set_source_color(cairo, color);
+	double half = floor(size * 0.37);
+	double bar_w = floor(size * 0.14);
+	if (bar_w < 2.0) {
+		bar_w = 2.0;
+	}
+	double bar_h = floor(size * 0.74);
+	if (button == VL_MEDIA_PREVIOUS) {
+		double bar_x = floor(cx - size * 0.44);
+		double bar_y = floor(cy - bar_h / 2.0);
+		cairo_rectangle(cairo, bar_x, bar_y, bar_w, bar_h);
+		cairo_fill(cairo);
+		double tip_x = floor(cx - size * 0.20);
+		double base_x = floor(cx + size * 0.42);
+		double center_y = floor(cy) + 0.5;
+		cairo_move_to(cairo, tip_x, center_y);
+		cairo_line_to(cairo, base_x, center_y - half);
+		cairo_line_to(cairo, base_x, center_y + half);
+		cairo_close_path(cairo);
+		cairo_fill(cairo);
+	} else if (button == VL_MEDIA_NEXT) {
+		double bar_x = floor(cx + size * 0.44 - bar_w);
+		double bar_y = floor(cy - bar_h / 2.0);
+		cairo_rectangle(cairo, bar_x, bar_y, bar_w, bar_h);
+		cairo_fill(cairo);
+		double tip_x = floor(cx + size * 0.20);
+		double base_x = floor(cx - size * 0.42);
+		double center_y = floor(cy) + 0.5;
+		cairo_move_to(cairo, tip_x, center_y);
+		cairo_line_to(cairo, base_x, center_y - half);
+		cairo_line_to(cairo, base_x, center_y + half);
+		cairo_close_path(cairo);
+		cairo_fill(cairo);
+	} else if (button == VL_MEDIA_PLAY_PAUSE && !playing) {
+		double center_y = floor(cy) + 0.5;
+		double base_x = floor(cx - size * 0.30);
+		double tip_x = floor(cx + size * 0.42);
+		cairo_move_to(cairo, base_x, center_y - half);
+		cairo_line_to(cairo, tip_x, center_y);
+		cairo_line_to(cairo, base_x, center_y + half);
+		cairo_close_path(cairo);
+		cairo_fill(cairo);
+	} else {
+		double gap = floor(size * 0.22);
+		if (gap < 2.0) {
+			gap = 2.0;
+		}
+		double total = 2.0 * bar_w + gap;
+		double left = floor(cx - total / 2.0);
+		double bar_y = floor(cy - bar_h / 2.0);
+		cairo_rectangle(cairo, left, bar_y, bar_w, bar_h);
+		cairo_rectangle(cairo, left + bar_w + gap, bar_y, bar_w,
+			bar_h);
+		cairo_fill(cairo);
+	}
+}
+
+static void draw_row_media_controls(cairo_t *cairo,
+		struct vlmx_state *state, const struct vlmx_row *row,
+		double row_y, bool has_player, bool playing) {
+	struct vlmx_config *config = &state->config;
+	struct vlmx_key key = {.kind = row->kind, .index = row->index,
+		.valid = true};
+	uint32_t normal_text = config->row_text_color_set ?
+		config->row_text_color : config->text_color;
+	uint32_t icon_color = has_player ? normal_text : config->muted_color;
+	for (int i = 0; i < VL_MEDIA_BUTTON_COUNT; i++) {
+		const struct vlmx_rect *rect = &row->media_buttons[i];
+		if (rect->w <= 0 || rect->h <= 0) {
+			continue;
+		}
+		double x = rect->x;
+		double y = row_y + rect->y;
+		if ((config->row_background_color & 0xFF) != 0) {
+			rounded_rect_uniform(cairo, x, y, rect->w, rect->h,
+				ROW_RADIUS);
+			set_source_color(cairo, config->row_background_color);
+			cairo_fill(cairo);
+		}
+		bool pressed = vlmx_key_eq(key, state->media_pressed) &&
+			state->media_pressed_button == i;
+		bool hovered = vlmx_key_eq(key, state->media_hovered) &&
+			state->media_hovered_button == i;
+		if (pressed) {
+			rounded_rect_uniform(cairo, x, y, rect->w, rect->h,
+				ROW_RADIUS);
+			set_source_color(cairo, config->selected_color);
+			cairo_fill(cairo);
+		} else if (hovered) {
+			rounded_rect_uniform(cairo, x, y, rect->w, rect->h,
+				ROW_RADIUS);
+			set_source_color(cairo, config->hover_color);
+			cairo_fill(cairo);
+		}
+		fill_rounded_border(cairo, x, y, rect->w, rect->h,
+			ROW_RADIUS, config->row_border_size,
+			config->row_border_color);
+	}
+	for (int i = 0; i < VL_MEDIA_BUTTON_COUNT; i++) {
+		const struct vlmx_rect *rect = &row->media_buttons[i];
+		if (rect->w <= 0 || rect->h <= 0) {
+			continue;
+		}
+		double size = floor(rect->h * 0.62);
+		if (size > rect->w - 4.0) {
+			size = rect->w - 4.0;
+		}
+		if (size < 6.0 && rect->h > 4.0) {
+			size = rect->h - 4.0;
+		}
+		if (size <= 0) {
+			continue;
+		}
+		double cx = floor(rect->x + rect->w / 2.0) + 0.5;
+		double cy = floor(row_y + rect->y + rect->h / 2.0) + 0.5;
+		draw_media_icon(cairo, i, playing, cx, cy, size, icon_color);
+	}
+}
+
 static double surface_scale(struct vlmx_surface *surface) {
 	if (surface->surface_output != NULL &&
 			surface->surface_output->scale > 0) {
@@ -627,8 +807,10 @@ void render_panel(struct vlmx_surface *surface) {
 	double label_scroll_offset = state->label_scroll_active ?
 		state->label_scroll_offset : 0;
 
+	double view_top = layout->inner_y;
+	double view_bottom = layout->inner_y + layout->inner_h;
 	cairo_save(cairo);
-	cairo_rectangle(cairo, layout->inner_x, layout->inner_y,
+	cairo_rectangle(cairo, layout->inner_x, view_top,
 		layout->inner_w, layout->inner_h);
 	cairo_clip(cairo);
 
@@ -638,41 +820,38 @@ void render_panel(struct vlmx_surface *surface) {
 		if (row->kind == VL_ROW_MESSAGE) {
 			continue;
 		}
-		double y = layout->inner_y + row->y - state->scroll_offset;
+		double y = view_top + row->y - state->scroll_offset;
 		double row_h = row->height;
-		if (y + row_h < layout->inner_y ||
-				y > layout->inner_y + layout->inner_h) {
+		if (y + row_h < view_top || y > view_bottom) {
 			continue;
 		}
-		const double row_radius = 4.0;
 		if ((config->row_background_color & 0xFF) != 0) {
 			rounded_rect_uniform(cairo, layout->inner_x, y,
-				layout->inner_w, row_h, row_radius);
+				layout->inner_w, row_h, ROW_RADIUS);
 			set_source_color(cairo, config->row_background_color);
 			cairo_fill(cairo);
 		}
 		if (row_selected(state, row)) {
 			rounded_rect_uniform(cairo, layout->inner_x, y,
-				layout->inner_w, row_h, row_radius);
+				layout->inner_w, row_h, ROW_RADIUS);
 			set_source_color(cairo, config->selected_color);
 			cairo_fill(cairo);
 		}
 		if (row_hovered(state, row)) {
 			rounded_rect_uniform(cairo, layout->inner_x, y,
-				layout->inner_w, row_h, row_radius);
+				layout->inner_w, row_h, ROW_RADIUS);
 			set_source_color(cairo, config->hover_color);
 			cairo_fill(cairo);
 		}
 		fill_rounded_border(cairo, layout->inner_x, y,
-			layout->inner_w, row_h, row_radius,
+			layout->inner_w, row_h, ROW_RADIUS,
 			config->row_border_size, config->row_border_color);
 	}
 
 	for (size_t i = 0; i < state->row_count; i++) {
 		struct vlmx_row *row = &state->rows[i];
-		double y = layout->inner_y + row->y - state->scroll_offset;
-		if (y + row->height < layout->inner_y ||
-				y > layout->inner_y + layout->inner_h) {
+		double y = view_top + row->y - state->scroll_offset;
+		if (y + row->height < view_top || y > view_bottom) {
 			continue;
 		}
 		double content_y = y + config->row_padding.top;
@@ -704,9 +883,16 @@ void render_panel(struct vlmx_surface *surface) {
 		}
 		draw_percent(cairo, pango, config, percent, row->percent_x,
 			content_y, layout->line_h, text_color);
+		if (row_media_visible(state, row)) {
+			bool has_player = false;
+			bool playing = false;
+			media_target_status(state->media, &row->media_target,
+				&has_player, &playing);
+			draw_row_media_controls(cairo, state, row, y, has_player,
+				playing);
+		}
 	}
 
-	cairo_restore(cairo);
 	cairo_restore(cairo);
 }
 
@@ -722,20 +908,57 @@ void render_backdrop(struct vlmx_surface *surface) {
 
 bool row_at(struct vlmx_state *state, double x, double y, size_t *out_idx) {
 	struct vlmx_layout *layout = &state->layout;
+	double view_top = layout->inner_y;
+	double view_bottom = layout->inner_y + layout->inner_h;
 	if (x < layout->inner_x || x >= layout->inner_x + layout->inner_w ||
-			y < layout->inner_y ||
-			y >= layout->inner_y + layout->inner_h) {
+			y < view_top || y >= view_bottom) {
 		return false;
 	}
 	for (size_t i = 0; i < state->row_count; i++) {
 		struct vlmx_row *row = &state->rows[i];
-		double row_y = layout->inner_y + row->y - state->scroll_offset;
+		double row_y = view_top + row->y - state->scroll_offset;
 		double row_h = row->height;
 		if (y >= row_y && y < row_y + row_h) {
 			if (out_idx != NULL) {
 				*out_idx = i;
 			}
 			return true;
+		}
+	}
+	return false;
+}
+
+bool media_button_at(struct vlmx_state *state, double x, double y,
+		struct vlmx_key *out_key, int *out_button) {
+	struct vlmx_layout *layout = &state->layout;
+	if (!state->config.show_media_controls ||
+			x < layout->inner_x ||
+			x >= layout->inner_x + layout->inner_w ||
+			y < layout->inner_y ||
+			y >= layout->inner_y + layout->inner_h) {
+		return false;
+	}
+	for (size_t r = 0; r < state->row_count; r++) {
+		struct vlmx_row *row = &state->rows[r];
+		double row_y = layout->inner_y + row->y - state->scroll_offset;
+		for (int i = 0; i < VL_MEDIA_BUTTON_COUNT; i++) {
+			struct vlmx_rect *rect = &row->media_buttons[i];
+			double rect_y = row_y + rect->y;
+			if (rect->w > 0 && rect->h > 0 &&
+					x >= rect->x && x < rect->x + rect->w &&
+					y >= rect_y && y < rect_y + rect->h) {
+				if (out_key != NULL) {
+					*out_key = (struct vlmx_key){
+						.kind = row->kind,
+						.index = row->index,
+						.valid = true,
+					};
+				}
+				if (out_button != NULL) {
+					*out_button = i;
+				}
+				return true;
+			}
 		}
 	}
 	return false;

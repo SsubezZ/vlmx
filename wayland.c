@@ -494,24 +494,53 @@ static bool pointer_on_bar(const struct vlmx_row *row, double x) {
 	return x >= row->bar_x && x < row->bar_x + row->bar_w;
 }
 
+static bool key_same(struct vlmx_key a, struct vlmx_key b) {
+	if (a.valid != b.valid) {
+		return false;
+	}
+	if (!a.valid) {
+		return true;
+	}
+	return a.kind == b.kind && a.index == b.index;
+}
+
 static void update_hover(struct vlmx_seat *seat) {
 	struct vlmx_state *state = seat->state;
 	struct vlmx_key new_hover = vlmx_key_none();
+	struct vlmx_key new_media_hover = vlmx_key_none();
+	int new_media_button = -1;
 	bool pointer_cursor = false;
 
 	if (state->visible && state->panel != NULL &&
 			seat->pointer.surface == state->panel &&
 			state->panel->configured) {
 		ensure_panel_layout(state);
-		size_t idx;
-		if (row_at(state, seat->pointer.x, seat->pointer.y, &idx)) {
-			if (key_for_row(&state->rows[idx], &new_hover)) {
-				pointer_cursor = true;
+		if (media_button_at(state, seat->pointer.x, seat->pointer.y,
+				&new_media_hover, &new_media_button)) {
+			pointer_cursor = true;
+			new_hover = new_media_hover;
+		} else {
+			size_t idx;
+			if (row_at(state, seat->pointer.x, seat->pointer.y,
+					&idx)) {
+				if (key_for_row(&state->rows[idx], &new_hover)) {
+					pointer_cursor = true;
+				}
 			}
 		}
 	}
-	if (!vlmx_key_eq(new_hover, state->hovered)) {
+	bool dirty = false;
+	if (new_media_button != state->media_hovered_button ||
+			!key_same(new_media_hover, state->media_hovered)) {
+		state->media_hovered = new_media_hover;
+		state->media_hovered_button = new_media_button;
+		dirty = true;
+	}
+	if (!key_same(new_hover, state->hovered)) {
 		state->hovered = new_hover;
+		dirty = true;
+	}
+	if (dirty) {
 		state_mark_panel_dirty(state);
 	}
 	set_cursor_shape(seat, seat->pointer.serial, pointer_cursor);
@@ -564,8 +593,17 @@ static void pointer_handle_leave(void *data, struct wl_pointer *wl_pointer,
 	struct vlmx_state *state = seat->state;
 	seat->pointer.serial = serial;
 	seat->pointer.surface = NULL;
+	bool dirty = false;
 	if (state->hovered.valid) {
 		state->hovered = vlmx_key_none();
+		dirty = true;
+	}
+	if (state->media_hovered.valid || state->media_hovered_button >= 0) {
+		state->media_hovered = vlmx_key_none();
+		state->media_hovered_button = -1;
+		dirty = true;
+	}
+	if (dirty) {
 		state_mark_panel_dirty(state);
 	}
 	set_cursor_shape(seat, serial, false);
@@ -599,6 +637,19 @@ static void pointer_handle_button(void *data, struct wl_pointer *wl_pointer,
 		if (seat->pointer.surface == state->panel &&
 				state->panel != NULL && state->panel->configured) {
 			ensure_panel_layout(state);
+			struct vlmx_key media_key;
+			int media_button;
+			if (media_button_at(state, seat->pointer.x,
+					seat->pointer.y, &media_key, &media_button)) {
+				if (button == BTN_LEFT) {
+					state->media_pressed = media_key;
+					state->media_pressed_button = media_button;
+					state->press_mute_key =
+						vlmx_key_none();
+					state_mark_panel_dirty(state);
+				}
+				return;
+			}
 			size_t idx;
 			if (row_at(state, seat->pointer.x, seat->pointer.y, &idx)) {
 				struct vlmx_row *row = &state->rows[idx];
@@ -631,6 +682,34 @@ static void pointer_handle_button(void *data, struct wl_pointer *wl_pointer,
 	}
 
 	if (button == BTN_LEFT) {
+		if (state->media_pressed.valid) {
+			struct vlmx_key pressed = state->media_pressed;
+			int pressed_button = state->media_pressed_button;
+			state->media_pressed = vlmx_key_none();
+			state->media_pressed_button = -1;
+			bool same = false;
+			if (seat->pointer.surface == state->panel &&
+					state->panel != NULL &&
+					state->panel->configured) {
+				ensure_panel_layout(state);
+				struct vlmx_key under_key;
+				int under_button;
+				if (media_button_at(state, seat->pointer.x,
+						seat->pointer.y, &under_key,
+						&under_button) &&
+						under_button == pressed_button &&
+						vlmx_key_eq(under_key, pressed)) {
+					same = true;
+				}
+			}
+			if (same) {
+				state_media_command(state, pressed,
+					(enum vlmx_media_button)pressed_button);
+			}
+			state_mark_panel_dirty(state);
+			update_hover(seat);
+			return;
+		}
 		if (state->dragging) {
 			state->dragging = false;
 			state->drag_key = vlmx_key_none();
