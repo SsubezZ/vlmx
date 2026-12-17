@@ -26,7 +26,7 @@ subscriptions.
 - Default sink, one row per playback stream, default source, and one row per
   recording stream
 - Continuous pixel-based Cairo volume bars and percentages placed after the bar
-- Click/drag bars, mouse wheel volume and scrolling, mute toggling
+- Click/drag bars, row-wide mouse wheel volume, scrolling, mute toggling
 - Keyboard navigation: Up/Down to select, Left/Right to adjust, `m` to mute
 - Held arrow and Page Up/Down keys repeat while pressed
 - Shift+Left/Right for 1% fine steps
@@ -37,7 +37,7 @@ subscriptions.
   selected, optionally using a wider label column when any row needs it
 - Optimistic overrides so dragging and scrolling feel immediate
 - Optional font, width, max-height, padding, margin, border, colors, labels,
-  bar dimensions, radius and border thickness, row padding and border size,
+  bar visibility, dimensions, radius and border thickness, row padding and border size,
   spacing, steps, layers, anchors, and output selection
 - Command-line configuration overrides such as `--anchor=center`
 - `include` directive for splitting configuration up
@@ -88,7 +88,7 @@ There is no systemd service to install.
 | Input | Action |
 | --- | --- |
 | Left click / drag on a bar | Set that row's volume (maps to 0..its `max-volume-*` limit) |
-| Wheel over a bar or percentage | Adjust that row's volume by `volume-step` |
+| Wheel over a row | Adjust that row's volume by `volume-step` |
 | Wheel elsewhere | Scroll the list when it overflows |
 | Left click elsewhere on a row | Select the row and toggle mute on release |
 | Middle click on a row | Toggle mute for that row |
@@ -107,6 +107,12 @@ The bar fill shows `volume / max-volume-*` clamped to 0-100%, dragging maps
 the bar across 0..`max-volume-*`, and wheel and keyboard adjustments clamp at
 that category's limit. The percentage column always shows the actual volume
 value; above the limit the bar stays full.
+
+With `wheel-adjusts-volume=1` (the default), the wheel over any part of an
+interactive row adjusts that row's volume; the wheel outside rows scrolls an
+overflowing list. Set `wheel-adjusts-volume=0` to make the wheel always scroll
+the list. Set `show-bar=0` to hide volume bars while keeping labels,
+percentages, and row-wide wheel volume control.
 
 ## Configuration
 
@@ -138,6 +144,7 @@ bar-border-color=#00000000
 muted-color=#718a96ff
 sink-label=VOLUME
 source-label=Microphone
+show-bar=1
 bar-width=180
 bar-height=8
 bar-radius=2

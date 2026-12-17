@@ -126,6 +126,14 @@ Command-line overrides are applied after the file and remain active when
 
 # MIXER
 
+*show-bar*=_0|1_
+	Draw the volume bar between the label and percentage columns. When
+	disabled, no bar space is reserved, rows use only the label and
+	percentage columns separated by one *column-spacing* gap, and wheel
+	volume adjustment and mute toggling still work over the whole row.
+
+	Default: 1
+
 *bar-width*=_px_
 	Width of the volume bar track and fill in pixels. An enabled border is
 	added around this width.
@@ -184,10 +192,11 @@ Command-line overrides are applied after the file and remain active when
 
 *column-spacing*=_px_
 	Horizontal spacing on each side of the bar, between the label and bar
-	columns and between the bar and percentage columns. Percentage text is
-	left-aligned in its column, so this is also the visible gap after the
-	bar. When *width* is larger than the natural width, the extra space is
-	still added between the bar and percentage columns.
+	columns and between the bar and percentage columns. When *show-bar* is
+	disabled, it is the gap between the label and percentage columns.
+	Percentage text is left-aligned in its column, so this is also the
+	visible gap after the bar. When *width* is larger than the natural width,
+	the extra space is still added before the percentage column.
 
 	Default: 0
 
@@ -281,8 +290,9 @@ Command-line overrides are applied after the file and remain active when
 	Default: 1
 
 *wheel-adjusts-volume*=_0|1_
-	When the pointer is over the bar or percentage of a row, the mouse wheel
-	adjusts that row's volume. Otherwise the wheel scrolls the row list.
+	When the pointer is over any part of an interactive row, the mouse wheel
+	adjusts that row's volume. Otherwise the wheel scrolls the row list. Set
+	to 0 to make the wheel always scroll the list.
 
 	Default: 1
 
@@ -326,14 +336,15 @@ bottom-left.
 
 - Left click or drag on a bar: set the row's volume across 0..the limit
   configured for that row's category.
-- Left click anywhere on a row outside the bar: select the row and toggle
-  mute on release.
+- Left click anywhere on a row outside the bar (or anywhere on the row
+  when *show-bar* is disabled): select the row and toggle mute on release.
 - Middle click on a row: toggle mute.
 - Hovering or selecting a row with a truncated label scrolls it to reveal
   the full text; in *App — Media* labels the app prefix stays fixed and only
   the media part scrolls.
-- Mouse wheel over a bar or percentage: adjust that row's volume.
-- Mouse wheel elsewhere: scroll the list.
+- Mouse wheel over any part of a row: adjust that row's volume.
+- Mouse wheel elsewhere: scroll the list (or everywhere when
+  *wheel-adjusts-volume* is 0).
 - Up/Down: select a row. Left/Right: adjust volume (hold Shift for 1%
   steps). *m*: toggle mute on the selected row. Page Up/Page Down: scroll.
   Home/End: scroll to top/bottom.
@@ -359,6 +370,7 @@ bottom-left.
 
 	sink-label=VOLUME
 	source-label=Microphone
+	show-bar=1
 	bar-width=180
 	bar-height=8
 	bar-radius=2

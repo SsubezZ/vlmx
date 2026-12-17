@@ -28,6 +28,8 @@ hover-color=#add3e726
 selected-color=#add3e740
 
 # Mixer
+# Draw the volume bar; 0 leaves labels and percentages only.
+show-bar=1
 # Bar dimensions in pixels.
 bar-width=180
 bar-height=8
@@ -59,6 +61,7 @@ show-sink=1
 show-streams=1
 show-source=1
 show-source-streams=1
+# Wheel over any part of a row adjusts its volume; 0 always scrolls the list.
 wheel-adjusts-volume=1
 
 # Layout

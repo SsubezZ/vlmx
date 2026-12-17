@@ -222,7 +222,8 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 	pango_layout_get_pixel_size(layout, &w, &h);
 	g_object_unref(layout);
 	int border_n = config_bar_border_size(config);
-	int bar_outer_h = config->bar_height + 2 * border_n;
+	int bar_outer_h = config->show_bar ?
+		config->bar_height + 2 * border_n : 0;
 	int line_h = h > 0 ? h : 1;
 	if (bar_outer_h > line_h) {
 		line_h = bar_outer_h;
@@ -258,15 +259,18 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 		label_width = config->long_label_width;
 	}
 	out->label_col_w = ceil(cell_w * label_width);
-	out->bar_w = config->bar_width + 2 * border_n;
+	out->bar_w = config->show_bar ?
+		config->bar_width + 2 * border_n : 0;
 	out->percent_col_w = percent_col_w;
 	out->content_h = content_height(state, line_h);
 	int border = config->border_size * 2;
+	int column_gaps = config->show_bar ?
+		config->column_spacing * 2 : config->column_spacing;
 	out->natural_width = border + config->padding.left +
 		config->padding.right + config->row_padding.left +
 		config->row_padding.right +
 		(int)ceil(out->label_col_w + out->bar_w +
-			out->percent_col_w) + config->column_spacing * 2;
+			out->percent_col_w) + column_gaps;
 	out->natural_height = border + config->padding.top +
 		config->padding.bottom + out->content_h;
 }
@@ -434,7 +438,7 @@ static void draw_percent(cairo_t *cairo, PangoContext *pango,
 static void draw_bar(cairo_t *cairo, struct vlmx_config *config,
 		const struct vlmx_row *row, double x, double y, double bar_w,
 		double row_h) {
-	if (bar_w <= 0 || config->bar_height <= 0) {
+	if (!config->show_bar || bar_w <= 0 || config->bar_height <= 0) {
 		return;
 	}
 	int max_volume = config_max_volume_for_kind(config, row->kind);
