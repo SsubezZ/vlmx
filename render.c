@@ -227,7 +227,7 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 		config->padding.right + config->row_padding.left +
 		config->row_padding.right +
 		(int)ceil(out->label_col_w + out->bar_w +
-			out->percent_col_w);
+			out->percent_col_w) + config->column_spacing * 2;
 	out->natural_height = border + config->padding.top +
 		config->padding.bottom + out->content_h;
 }
@@ -275,7 +275,8 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 	if (content_w < 0) {
 		content_w = 0;
 	}
-	double bar_x = content_x + layout.label_col_w;
+	double bar_x = content_x + layout.label_col_w +
+		config->column_spacing;
 	double percent_x = content_x + content_w - layout.percent_col_w;
 	int row_h = layout.line_h + config->row_padding.top +
 		config->row_padding.bottom;
