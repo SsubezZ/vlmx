@@ -5,6 +5,7 @@
 #include <sys/eventfd.h>
 #include <unistd.h>
 
+#include <gio/gio.h>
 #include <playerctl/playerctl.h>
 
 #include "vlmx.h"
@@ -14,6 +15,7 @@
 struct vlmx_media_player {
 	char *instance;
 	char *name;
+	char *identity;
 	PlayerctlPlayer *player;
 	bool playing;
 	struct vlmx_media *media;
@@ -45,6 +47,7 @@ static void media_player_free(gpointer data) {
 	}
 	g_free(entry->instance);
 	g_free(entry->name);
+	g_free(entry->identity);
 	g_free(entry);
 }
 
@@ -110,6 +113,49 @@ static bool media_name_matches(const char *a, const char *b) {
 	return strstr(na, nb) != NULL || strstr(nb, na) != NULL;
 }
 
+static char *media_query_identity(const char *instance) {
+	GError *error = NULL;
+	GDBusConnection *connection = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL,
+		&error);
+	if (connection == NULL) {
+		if (error != NULL) {
+			g_error_free(error);
+		}
+		return NULL;
+	}
+	char *bus_name = g_strdup_printf("org.mpris.MediaPlayer2.%s", instance);
+	GVariant *reply = g_dbus_connection_call_sync(connection, bus_name,
+		"/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties",
+		"Get",
+		g_variant_new("(ss)", "org.mpris.MediaPlayer2", "Identity"),
+		G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NONE, 1000, NULL,
+		&error);
+	g_free(bus_name);
+	g_object_unref(connection);
+	if (reply == NULL) {
+		if (error != NULL) {
+			g_error_free(error);
+		}
+		return NULL;
+	}
+	GVariant *value = NULL;
+	g_variant_get(reply, "(v)", &value);
+	char *identity = g_strdup(g_variant_get_string(value, NULL));
+	g_variant_unref(value);
+	g_variant_unref(reply);
+	return identity;
+}
+
+static bool media_target_has_identity(const struct vlmx_media_target *target) {
+	if (target == NULL) {
+		return false;
+	}
+	return target->app_name[0] != '\0' ||
+		target->app_binary[0] != '\0' ||
+		target->app_id[0] != '\0' ||
+		target->media_name[0] != '\0';
+}
+
 static bool media_player_matches(const struct vlmx_media_player *entry,
 		const struct vlmx_media_target *target) {
 	if (target == NULL) {
@@ -121,7 +167,7 @@ static bool media_player_matches(const struct vlmx_media_player *entry,
 		target->app_id,
 		target->media_name,
 	};
-	const char *players[] = {entry->name, entry->instance};
+	const char *players[] = {entry->name, entry->instance, entry->identity};
 	for (size_t i = 0; i < sizeof(targets) / sizeof(targets[0]); i++) {
 		if (targets[i][0] == '\0') {
 			continue;
@@ -167,6 +213,9 @@ static struct vlmx_media_player *media_select_player_locked(
 	}
 	if (match != NULL) {
 		return match;
+	}
+	if (media_target_has_identity(target)) {
+		return NULL;
 	}
 	return playing != NULL ? playing : first;
 }
@@ -237,6 +286,7 @@ static void media_poll_players(struct vlmx_media *media) {
 		g_object_get(player, "player-name", &player_name, NULL);
 		entry->name = player_name != NULL ? player_name :
 			g_strdup(name->instance);
+		entry->identity = media_query_identity(name->instance);
 		entry->player = player;
 		entry->media = media;
 		entry->playing = media_player_playing(player);

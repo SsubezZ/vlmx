@@ -550,6 +550,42 @@ static void validate_key(struct vlmx_key *key, const struct vlmx_row *rows,
 	}
 }
 
+static bool prefer_initial_selection(struct vlmx_state *state) {
+	if (state->selection_touched) {
+		return false;
+	}
+	struct vlmx_key sink = vlmx_key_none();
+	struct vlmx_key first = vlmx_key_none();
+	for (size_t i = 0; i < state->row_count; i++) {
+		struct vlmx_row *row = &state->rows[i];
+		if (row->kind == VL_ROW_MESSAGE) {
+			continue;
+		}
+		struct vlmx_key key = {.kind = row->kind, .index = row->index,
+			.valid = true};
+		if (row->kind == VL_ROW_SINK && !sink.valid) {
+			sink = key;
+		}
+		if (!first.valid) {
+			first = key;
+		}
+	}
+	struct vlmx_key chosen = sink.valid ? sink : first;
+	if (!chosen.valid) {
+		return false;
+	}
+	bool changed = false;
+	if (state->selected.valid != chosen.valid ||
+			(chosen.valid && !vlmx_key_eq(state->selected, chosen))) {
+		state->selected = chosen;
+		changed = true;
+	}
+	if (!state->hovered.valid) {
+		state->hovered = chosen;
+	}
+	return changed;
+}
+
 bool state_sync_rows(struct vlmx_state *state) {
 	struct vlmx_audio_snapshot snapshot;
 	audio_snapshot(state->audio, &snapshot);
@@ -659,6 +695,9 @@ bool state_sync_rows(struct vlmx_state *state) {
 	} else {
 		free(new_rows);
 	}
+	if (prefer_initial_selection(state)) {
+		changed = true;
+	}
 	return changed;
 }
 
@@ -701,6 +740,7 @@ void state_mark_panel_dirty(struct vlmx_state *state) {
 }
 
 static void reset_pointer_state(struct vlmx_state *state) {
+	state->selection_touched = false;
 	state->media_hovered = vlmx_key_none();
 	state->media_hovered_button = -1;
 	state->media_pressed = vlmx_key_none();
@@ -1042,35 +1082,14 @@ void state_media_command(struct vlmx_state *state, struct vlmx_key row_key,
 	}
 }
 
-static bool row_has_media_target(const struct vlmx_row *row) {
-	return row->media_target.app_name[0] != '\0' ||
-		row->media_target.app_binary[0] != '\0' ||
-		row->media_target.app_id[0] != '\0' ||
-		row->media_target.media_name[0] != '\0';
-}
-
 static void media_selected(struct vlmx_state *state,
 		enum vlmx_media_button button) {
 	ssize_t idx = selected_row_index(state);
-	struct vlmx_row *target = idx >= 0 ? &state->rows[idx] : NULL;
-	if (target == NULL || !row_has_media_target(target)) {
-		struct vlmx_row *only = NULL;
-		size_t count = 0;
-		for (size_t i = 0; i < state->row_count; i++) {
-			if (!state->rows[i].media_controls) {
-				continue;
-			}
-			only = &state->rows[i];
-			count++;
-		}
-		if (count == 1) {
-			target = only;
-		}
-	}
-	if (target == NULL) {
+	if (idx < 0 || !state->rows[idx].media_controls) {
 		return;
 	}
-	struct vlmx_key key = {.kind = target->kind, .index = target->index,
+	struct vlmx_row *row = &state->rows[idx];
+	struct vlmx_key key = {.kind = row->kind, .index = row->index,
 		.valid = true};
 	state_media_command(state, key, button);
 }
@@ -1156,6 +1175,7 @@ void state_handle_key(struct vlmx_state *state, uint32_t key, bool pressed,
 		if (!state->visible) {
 			return;
 		}
+		state->selection_touched = true;
 		// Ignore compositor repeat events; the client-side timer below
 		// handles held keys.
 		if (state->pressed_key_valid && state->pressed_key == key) {
