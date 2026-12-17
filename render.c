@@ -121,15 +121,6 @@ static int measure_text_width(PangoContext *pango,
 	return measure_text_width_n(pango, desc, text, -1);
 }
 
-static int measure_digits(int value) {
-	int digits = 1;
-	while (value >= 10) {
-		value /= 10;
-		digits++;
-	}
-	return digits;
-}
-
 static int row_group(enum vlmx_row_kind kind) {
 	switch (kind) {
 	case VL_ROW_SINK:
@@ -247,12 +238,11 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 	if (config->max_volume_source > max_volume) {
 		max_volume = config->max_volume_source;
 	}
-	int percent_cols = measure_digits(max_volume) +
-		(int)strlen(config->percent_suffix);
-	if (percent_cols < 4) {
-		percent_cols = 4;
-	}
-	double percent_col_w = cell_w * percent_cols;
+	char max_percent[64];
+	snprintf(max_percent, sizeof(max_percent), "%d%s", max_volume,
+		config->percent_suffix);
+	int percent_col_w = measure_text_width(pango, config->font_desc,
+		max_percent);
 	int mute_w = measure_text_width(pango, config->font_desc,
 		config->mute_text);
 	if (mute_w > percent_col_w) {
@@ -269,7 +259,7 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 	}
 	out->label_col_w = ceil(cell_w * label_width);
 	out->bar_w = config->bar_width + 2 * border_n;
-	out->percent_col_w = ceil(percent_col_w);
+	out->percent_col_w = percent_col_w;
 	out->content_h = content_height(state, line_h);
 	int border = config->border_size * 2;
 	out->natural_width = border + config->padding.left +
@@ -428,15 +418,14 @@ static void draw_label(cairo_t *cairo, PangoContext *pango,
 
 static void draw_percent(cairo_t *cairo, PangoContext *pango,
 		struct vlmx_config *config, const char *text, double column_x,
-		double column_w, double y, double row_h, uint32_t color) {
+		double y, double row_h, uint32_t color) {
 	PangoLayout *layout = pango_layout_new(pango);
 	pango_layout_set_font_description(layout, config->font_desc);
 	pango_layout_set_text(layout, text, -1);
 	int text_w = 0, text_h = 0;
 	pango_layout_get_pixel_size(layout, &text_w, &text_h);
 	set_source_color(cairo, color);
-	cairo_move_to(cairo,
-		floor(column_x + column_w - text_w + 0.5),
+	cairo_move_to(cairo, floor(column_x + 0.5),
 		floor(y + (row_h - text_h) / 2.0 + 0.5));
 	pango_cairo_show_layout(cairo, layout);
 	g_object_unref(layout);
@@ -710,7 +699,7 @@ void render_panel(struct vlmx_surface *surface) {
 				config->percent_suffix);
 		}
 		draw_percent(cairo, pango, config, percent, row->percent_x,
-			row->percent_w, content_y, layout->line_h, text_color);
+			content_y, layout->line_h, text_color);
 	}
 
 	cairo_restore(cairo);
