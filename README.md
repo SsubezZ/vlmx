@@ -25,8 +25,9 @@ subscriptions.
 - Centered overlay with a transparent click-catching backdrop
 - Default sink, one row per playback stream, default source, and one row per
   recording stream
-- Application group rows for multi-stream apps, with a parent volume/mute
-  control and previous, play/pause and next buttons
+- Application group rows for multi-stream apps, with a shared border,
+  indented children, a parent volume/mute control, and previous,
+  play/pause and next buttons
 - Per-stream rows stay individually adjustable, with the media buttons shown
   only while the stream or group row is hovered or selected
 - Continuous pixel-based Cairo volume bars and percentages placed after the bar

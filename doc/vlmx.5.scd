@@ -295,9 +295,11 @@ Command-line overrides are applied after the file and remain active when
 	Group playback streams from the same application under a parent row.
 	The parent row shows the highest child volume and controls the volume
 	or mute of every child at once; child rows remain individually
-	adjustable. Only the parent row shows media controls. When an
-	application has a single stream, that row acts as its own parent.
-	Set to 0 to keep every stream as a separate row.
+	adjustable. Only the parent row shows media controls. Group members
+	share one outer border, and child labels are indented inside the
+	configured label width. When an application has a single stream, that
+	row acts as its own parent. Set to 0 to keep every stream as a
+	separate row.
 
 	Default: 1
 
