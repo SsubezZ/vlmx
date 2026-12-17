@@ -68,9 +68,28 @@ ignored. Values may be surrounded by whitespace.
 	Default: #3e474cff
 
 *text-color*=_color_
-	Label and percentage text color.
+	Default label and percentage text color for rows when *row-text-color*
+	is unset.
 
 	Default: #bde6fbff
+
+*row-background-color*=_color_
+	Background color of interactive rows, drawn under the hover and selected
+	colors. Fully transparent disables it.
+
+	Default: #00000000
+
+*row-text-color*=_color_
+	Text color for non-muted labels and percentages in interactive rows.
+	When unset, *text-color* is used.
+
+	Default: #bde6fbff
+
+*row-border-color*=_color_
+	Color of the 1px border around interactive rows. Fully transparent
+	disables it.
+
+	Default: #00000000
 
 *bar-fill-color*=_color_
 	Color of the filled part of the volume bar.
@@ -96,11 +115,6 @@ ignored. Values may be surrounded by whitespace.
 	Background color of the keyboard-selected row.
 
 	Default: #add3e740
-
-*backdrop-color*=_color_
-	Color of the full-screen backdrop behind the panel.
-
-	Default: #00000080
 
 # MIXER
 
@@ -180,17 +194,12 @@ ignored. Values may be surrounded by whitespace.
 	Default: 100
 
 *max-volume-streams*=_percent_
-	Maximum volume allowed for application playback streams.
+	Maximum volume allowed for playback streams and recording streams.
 
 	Default: 100
 
 *max-volume-source*=_percent_
 	Maximum volume allowed for the default source row.
-
-	Default: 100
-
-*max-volume-source-streams*=_percent_
-	Maximum volume allowed for recording streams.
 
 	Default: 100
 
@@ -200,9 +209,9 @@ ignored. Values may be surrounded by whitespace.
 	at the same per-category limit.
 
 *close-on-click-outside*=_0|1_
-	Create a full-screen backdrop and hide the mixer when it is clicked.
-	When disabled, no backdrop is created and clicks outside the panel go to
-	the windows below.
+	Create a full-screen transparent backdrop and hide the mixer when it is
+	clicked. When disabled, no backdrop is created and clicks outside the
+	panel go to the windows below.
 
 	Default: 1
 
@@ -292,10 +301,12 @@ bottom-left.
 	background-color=#222b30f2
 	border-color=#3e474cff
 	text-color=#bde6fbff
+	row-background-color=#00000000
+	row-text-color=#bde6fbff
+	row-border-color=#00000000
 	bar-fill-color=#add3e7ff
 	bar-empty-color=#1d262bff
 	muted-color=#718a96ff
-	backdrop-color=#00000080
 
 	sink-label=VOLUME
 	source-label=Microphone
@@ -308,7 +319,6 @@ bottom-left.
 	max-volume-sink=100
 	max-volume-streams=100
 	max-volume-source=100
-	max-volume-source-streams=100
 	percent-suffix=
 	anchor=center
 	close-on-click-outside=1

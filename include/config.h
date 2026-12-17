@@ -23,12 +23,15 @@ struct vlmx_config {
 	uint32_t background_color;
 	uint32_t border_color;
 	uint32_t text_color;
+	uint32_t row_background_color;
+	uint32_t row_text_color;
+	uint32_t row_border_color;
+	bool row_text_color_set;
 	uint32_t bar_fill_color;
 	uint32_t bar_empty_color;
 	uint32_t muted_color;
 	uint32_t hover_color;
 	uint32_t selected_color;
-	uint32_t backdrop_color;
 
 	int bar_width;
 	int bar_height;
@@ -48,7 +51,6 @@ struct vlmx_config {
 	int max_volume_sink;
 	int max_volume_streams;
 	int max_volume_source;
-	int max_volume_source_streams;
 
 	bool close_on_click_outside;
 	bool show_sink;

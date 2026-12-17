@@ -135,9 +135,6 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 	if (config->max_volume_source > max_volume) {
 		max_volume = config->max_volume_source;
 	}
-	if (config->max_volume_source_streams > max_volume) {
-		max_volume = config->max_volume_source_streams;
-	}
 	int percent_cols = measure_digits(max_volume) +
 		(int)strlen(config->percent_suffix);
 	if (percent_cols < 4) {
@@ -420,19 +417,32 @@ void render_panel(struct vlmx_surface *surface) {
 				y > layout->inner_y + layout->inner_h) {
 			continue;
 		}
+		struct vlmx_directional radii = {4, 4, 4, 4};
+		if ((config->row_background_color & 0xFF) != 0) {
+			rounded_rect(cairo, layout->inner_x, y,
+				layout->inner_w, row_h, radii);
+			set_source_color(cairo, config->row_background_color);
+			cairo_fill(cairo);
+		}
 		if (row_selected(state, row)) {
 			rounded_rect(cairo, layout->inner_x, y,
-				layout->inner_w, row_h,
-				(struct vlmx_directional){4, 4, 4, 4});
+				layout->inner_w, row_h, radii);
 			set_source_color(cairo, config->selected_color);
 			cairo_fill(cairo);
 		}
 		if (row_hovered(state, row)) {
 			rounded_rect(cairo, layout->inner_x, y,
-				layout->inner_w, row_h,
-				(struct vlmx_directional){4, 4, 4, 4});
+				layout->inner_w, row_h, radii);
 			set_source_color(cairo, config->hover_color);
 			cairo_fill(cairo);
+		}
+		if ((config->row_border_color & 0xFF) != 0 &&
+				layout->inner_w >= 1 && row_h >= 1) {
+			rounded_rect(cairo, layout->inner_x + 0.5, y + 0.5,
+				layout->inner_w - 1, row_h - 1, radii);
+			set_source_color(cairo, config->row_border_color);
+			cairo_set_line_width(cairo, 1.0);
+			cairo_stroke(cairo);
 		}
 	}
 
@@ -446,8 +456,10 @@ void render_panel(struct vlmx_surface *surface) {
 		double content_y = y + config->row_padding.top;
 		int content_x = layout->inner_x + config->row_padding.left;
 		bool message = row->kind == VL_ROW_MESSAGE;
+		uint32_t normal_text = config->row_text_color_set ?
+			config->row_text_color : config->text_color;
 		uint32_t text_color = (row->mute || message) ?
-			config->muted_color : config->text_color;
+			config->muted_color : normal_text;
 		draw_label(cairo, pango, config, row->label, content_x,
 			content_y, layout->label_col_w, layout->line_h,
 			text_color);
@@ -474,14 +486,11 @@ void render_panel(struct vlmx_surface *surface) {
 }
 
 void render_backdrop(struct vlmx_surface *surface) {
-	struct vlmx_state *state = surface->state;
 	struct vlmx_pool_buffer *buffer = surface->current_buffer;
 	cairo_t *cairo = buffer->cairo;
-	double scale = surface_scale(surface);
 	cairo_save(cairo);
-	cairo_scale(cairo, scale, scale);
 	cairo_set_operator(cairo, CAIRO_OPERATOR_SOURCE);
-	set_source_color(cairo, state->config.backdrop_color);
+	cairo_set_source_rgba(cairo, 0, 0, 0, 0);
 	cairo_paint(cairo);
 	cairo_restore(cairo);
 }
