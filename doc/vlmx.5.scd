@@ -138,7 +138,8 @@ ignored. Values may be surrounded by whitespace.
 	Default: 2
 
 *section-spacing*=_px_
-	Vertical spacing between the sink, stream and source sections.
+	Vertical spacing between the playback rows (default sink and streams)
+	and the default source (microphone) section.
 
 	Default: 10
 
