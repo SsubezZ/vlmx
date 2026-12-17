@@ -534,7 +534,7 @@ static void update_hover(struct vlmx_seat *seat) {
 	}
 	if (!vlmx_key_eq(new_hover, state->hovered)) {
 		state->hovered = new_hover;
-		state_mark_panel_dirty(state);
+		state_panel_content_changed(state);
 	}
 	set_cursor_shape(seat, seat->pointer.serial, pointer_cursor);
 }
@@ -588,7 +588,7 @@ static void pointer_handle_leave(void *data, struct wl_pointer *wl_pointer,
 	seat->pointer.surface = NULL;
 	if (state->hovered.valid) {
 		state->hovered = vlmx_key_none();
-		state_mark_panel_dirty(state);
+		state_panel_content_changed(state);
 	}
 	set_cursor_shape(seat, serial, false);
 }
@@ -638,7 +638,7 @@ static void pointer_handle_button(void *data, struct wl_pointer *wl_pointer,
 						apply_drag(state, seat);
 					} else {
 						state->press_mute_key = key;
-						state_mark_panel_dirty(state);
+						state_panel_content_changed(state);
 					}
 				} else if (button == BTN_MIDDLE) {
 					state_toggle_row_mute(state, idx);
