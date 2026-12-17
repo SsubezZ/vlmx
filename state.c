@@ -485,6 +485,10 @@ void state_reload_config(struct vlmx_state *state) {
 	char *path = config_default_path();
 	bool ok = config_load_file(&new_config, path);
 	free(path);
+	if (ok) {
+		ok = config_apply_overrides(&new_config,
+			state->cli_overrides, state->cli_override_count);
+	}
 	if (!ok) {
 		config_finish(&new_config);
 		return;

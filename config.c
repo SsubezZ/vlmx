@@ -257,7 +257,7 @@ void config_finish(struct vlmx_config *config) {
 	memset(config, 0, sizeof(*config));
 }
 
-static bool apply_option(struct vlmx_config *config, const char *name,
+bool config_apply_option(struct vlmx_config *config, const char *name,
 		const char *value) {
 	if (strcmp(name, "font") == 0) {
 		PangoFontDescription *desc = pango_font_description_from_string(value);
@@ -388,6 +388,17 @@ static bool apply_option(struct vlmx_config *config, const char *name,
 	return false;
 }
 
+bool config_apply_overrides(struct vlmx_config *config,
+		const struct vlmx_config_override *overrides, size_t count) {
+	for (size_t i = 0; i < count; i++) {
+		if (!config_apply_option(config, overrides[i].name,
+				overrides[i].value)) {
+			return false;
+		}
+	}
+	return true;
+}
+
 static bool parse_file(struct vlmx_config *config, const char *path, int depth);
 
 static void expand_include_path(const char *base_file, const char *value,
@@ -480,7 +491,7 @@ static bool parse_file(struct vlmx_config *config, const char *path, int depth) 
 			handle_include(config, path, value, depth);
 			continue;
 		}
-		if (!apply_option(config, name, value)) {
+		if (!config_apply_option(config, name, value)) {
 			fprintf(stderr, "vlmx: %s:%lu: invalid option '%s=%s'\n",
 				path, line_no, name, value);
 		}

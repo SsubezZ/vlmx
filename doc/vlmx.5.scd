@@ -16,6 +16,11 @@ ignored. Values may be surrounded by whitespace.
 	against the directory containing the current file, *~* is expanded, and
 	shell glob patterns are supported.
 
+Options may be overridden for one run using *--key=value* or *--key value*
+arguments to *vlmx*(1), for example *--anchor=center* or *--scroll-step=10*.
+Command-line overrides are applied after the file and remain active when
+*SIGHUP* reloads it; the last value for an option wins.
+
 # APPEARANCE
 
 *font*=_[family] [style] [size]_

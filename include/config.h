@@ -3,6 +3,7 @@
 
 #include <pango/pango.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "types.h"
@@ -69,8 +70,17 @@ struct vlmx_config {
 	uint32_t anchor;
 };
 
+struct vlmx_config_override {
+	char *name;
+	char *value;
+};
+
 void config_init_defaults(struct vlmx_config *config);
 void config_finish(struct vlmx_config *config);
+bool config_apply_option(struct vlmx_config *config, const char *name,
+	const char *value);
+bool config_apply_overrides(struct vlmx_config *config,
+	const struct vlmx_config_override *overrides, size_t count);
 bool config_load_file(struct vlmx_config *config, const char *path);
 char *config_default_path(void);
 int config_max_volume_for_kind(const struct vlmx_config *config,

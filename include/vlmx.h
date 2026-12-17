@@ -135,6 +135,8 @@ struct vlmx_state {
 	bool visible;
 
 	struct vlmx_config config;
+	const struct vlmx_config_override *cli_overrides;
+	size_t cli_override_count;
 
 	struct wl_display *display;
 	struct wl_registry *registry;

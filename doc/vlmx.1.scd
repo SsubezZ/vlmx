@@ -29,6 +29,12 @@ compositor closes the layer surface, or when it receives *SIGINT*,
 *-v*, *--version*
 	Show the version.
 
+*--key*=*value*, *--key* _value_
+	Override any configuration option documented in *vlmx*(5), for example
+	*--anchor=center* or *--scroll-step=10*. Overrides are applied after the
+	configuration file, the last value wins, and they remain active when
+	*SIGHUP* reloads the file.
+
 # ENVIRONMENT
 
 *WAYLAND_DISPLAY*
@@ -44,7 +50,7 @@ compositor closes the layer surface, or when it receives *SIGINT*,
 # SIGNALS
 
 *SIGHUP*
-	Reload the configuration file.
+	Reload the configuration file, reapplying command-line overrides.
 
 *SIGINT*, *SIGTERM*, *SIGQUIT*
 	Close the mixer and exit.
