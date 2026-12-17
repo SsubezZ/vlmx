@@ -127,6 +127,7 @@ static int row_group(enum vlmx_row_kind kind) {
 	switch (kind) {
 	case VL_ROW_SINK:
 	case VL_ROW_STREAM:
+	case VL_ROW_STREAM_GROUP:
 		return 0;
 	case VL_ROW_SOURCE:
 	case VL_ROW_SOURCE_STREAM:
@@ -187,8 +188,7 @@ static bool row_hovered(const struct vlmx_state *state,
 
 static bool row_media_visible(const struct vlmx_state *state,
 		const struct vlmx_row *row) {
-	if (!state->config.show_media_controls ||
-			row->kind != VL_ROW_STREAM) {
+	if (!state->config.show_media_controls || !row->media_controls) {
 		return false;
 	}
 	struct vlmx_key key = {.kind = row->kind, .index = row->index,

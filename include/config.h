@@ -63,6 +63,7 @@ struct vlmx_config {
 	bool close_on_click_outside;
 	bool show_sink;
 	bool show_streams;
+	bool group_streams;
 	bool show_source;
 	bool show_source_streams;
 	bool wheel_adjusts_volume;
