@@ -16,8 +16,13 @@ A small, standalone Wayland volume mixer on a `wlr-layer-shell` surface.
 ```
 
 ## Build and install
+Arch Linux ([AUR](https://aur.archlinux.org/packages/vlmx-git)):
+  ```bash
+  yay -S vlmx-git
+```
+Manually:
 
-```sh
+  ```sh
 meson setup build
 meson compile -C build
 # optionally:
