@@ -11,18 +11,18 @@ width=0
 max-height=0
 # Directional values: top,right,bottom,left (CSS margin shorthand).
 padding=10
-margin=8
+margin=0
 border-size=1
 border-radius=6
 
 background-color=#222b30f2
-border-color=#3e474cff
+border-color=#203940
 text-color=#bde6fbff
-row-background-color=#00000000
-row-border-color=#00000000
+row-background-color=#1D262B
+row-border-color=#203940
 bar-fill-color=#add3e7ff
 bar-empty-color=#1d262bff
-bar-border-color=#00000000
+bar-border-color=#203940
 muted-color=#718a96ff
 hover-color=#add3e726
 selected-color=#add3e740
@@ -35,26 +35,26 @@ show-media-controls=1
 show-bar=1
 # Bar dimensions in pixels.
 bar-width=180
-bar-height=8
-bar-radius=2
+bar-height=14
+bar-radius=3
 bar-border-size=1
-row-padding=0
+row-padding=6,10,6,10
 row-border-size=1
 # Label column width; long-label-width is used when any row's label is
 # wider than label-width (0 keeps label-width always).
 label-width=15
-long-label-width=0
+long-label-width=26
 # Horizontal gap on each side of the bar.
-column-spacing=0
-row-spacing=2
+column-spacing=12
+row-spacing=5
 section-spacing=10
 percent-suffix=
-mute-text=MUTE
+mute-text=M
 sink-label=VOLUME
-source-label=Microphone
+source-label=MICROPHONE
 volume-step=5
 scroll-step=40
-max-volume-sink=100
+max-volume-sink=200
 max-volume-streams=100
 max-volume-source=100
 
@@ -68,7 +68,7 @@ show-streams=1
 group-streams=1
 # Keep a stream row briefly after it disappears (for example a browser
 # recreating its stream on resume) so the panel does not jump or resize.
-stream-hold-ms=1500
+stream-hold-ms=500
 show-source=1
 show-source-streams=1
 # Wheel over any part of a row adjusts its volume; 0 always scrolls the list.
