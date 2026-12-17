@@ -548,10 +548,13 @@ static void apply_drag(struct vlmx_state *state, struct vlmx_seat *seat) {
 		return;
 	}
 	struct vlmx_row *row = &state->rows[idx];
-	if (row->bar_w <= 0) {
+	int border_n = config_bar_border_size(&state->config);
+	double inner_x = row->bar_x + border_n;
+	double inner_w = row->bar_w - 2.0 * border_n;
+	if (inner_w <= 0) {
 		return;
 	}
-	double fraction = (seat->pointer.x - row->bar_x) / row->bar_w;
+	double fraction = (seat->pointer.x - inner_x) / inner_w;
 	if (fraction < 0) fraction = 0;
 	if (fraction > 1) fraction = 1;
 	int max_drag = config_max_volume_for_kind(&state->config, row->kind);

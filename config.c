@@ -538,3 +538,10 @@ int config_max_volume_for_kind(const struct vlmx_config *config,
 	}
 	return value > 0 ? value : 100;
 }
+
+int config_bar_border_size(const struct vlmx_config *config) {
+	if ((config->bar_border_color & 0xFF) == 0 || config->bar_border_size <= 0) {
+		return 0;
+	}
+	return config->bar_border_size;
+}

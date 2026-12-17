@@ -73,5 +73,6 @@ bool config_load_file(struct vlmx_config *config, const char *path);
 char *config_default_path(void);
 int config_max_volume_for_kind(const struct vlmx_config *config,
 	enum vlmx_row_kind kind);
+int config_bar_border_size(const struct vlmx_config *config);
 
 #endif
