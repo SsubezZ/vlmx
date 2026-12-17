@@ -499,6 +499,9 @@ static void remap_key_index(struct vlmx_state *state, uint32_t old_index,
 
 static void remember_streams(struct vlmx_state *state,
 		const struct vlmx_audio_stream *streams, size_t count) {
+	if (count > SIZE_MAX / sizeof(*state->last_streams)) {
+		return;
+	}
 	if (count > state->last_stream_capacity) {
 		struct vlmx_audio_stream *grown = realloc(state->last_streams,
 			count * sizeof(*grown));
