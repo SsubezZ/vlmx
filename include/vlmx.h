@@ -91,6 +91,7 @@ struct vlmx_row {
 	// Geometry in logical surface coordinates, filled by layout_rows().
 	int y;
 	int height;
+	int label_w;
 	double bar_x;
 	double bar_w;
 	double percent_x;
@@ -172,6 +173,10 @@ struct vlmx_state {
 	double scroll_accum;
 	double volume_accum;
 	int scroll_offset;
+	bool label_scroll_active;
+	struct vlmx_key label_scroll_key;
+	uint64_t label_scroll_start_ms;
+	int label_scroll_width;
 
 	struct vlmx_layout layout;
 };

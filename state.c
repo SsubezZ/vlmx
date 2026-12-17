@@ -421,6 +421,10 @@ static void reset_pointer_state(struct vlmx_state *state) {
 	state->scroll_accum = 0;
 	state->volume_accum = 0;
 	state->scroll_offset = 0;
+	state->label_scroll_active = false;
+	state->label_scroll_key = vlmx_key_none();
+	state->label_scroll_start_ms = 0;
+	state->label_scroll_width = 0;
 	state_repeat_stop(state);
 }
 
@@ -795,6 +799,12 @@ int state_next_timeout_ms(struct vlmx_state *state) {
 			break;
 		}
 	}
+	if (state->label_scroll_active) {
+		const int frame_ms = 16;
+		if (timeout < 0 || timeout > frame_ms) {
+			timeout = frame_ms;
+		}
+	}
 	return timeout;
 }
 
@@ -817,5 +827,8 @@ void state_tick(struct vlmx_state *state) {
 		if (changed || state->visible) {
 			state_panel_content_changed(state);
 		}
+	}
+	if (state->label_scroll_active) {
+		state_mark_panel_dirty(state);
 	}
 }

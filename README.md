@@ -32,7 +32,8 @@ subscriptions.
 - Shift+Left/Right for 1% fine steps
 - Escape, clicking the backdrop, or closing the layer dismisses the mixer
 - Live updates from PipeWire/PulseAudio
-- Stream labels combine app and media names, with duplicate labels numbered
+- Stream labels combine app and media names, with duplicate labels numbered;
+  truncated labels scroll to reveal the full name when hovered or selected
 - Optimistic overrides so dragging and scrolling feel immediate
 - Optional font, width, max-height, padding, margin, border, colors, labels,
   bar dimensions, radius and border thickness, row padding and border size,
