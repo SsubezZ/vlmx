@@ -15,6 +15,10 @@
 
 #define VLMX_MAX_OVERRIDES 64
 #define VLMX_OVERRIDE_TTL_MS 600
+#define VLMX_LABEL_SCROLL_STEP_MS 50
+#define VLMX_LABEL_SCROLL_STEP_PX 3
+#define VLMX_LABEL_SCROLL_START_HOLD 10
+#define VLMX_LABEL_SCROLL_END_HOLD 20
 
 struct vlmx_state;
 struct vlmx_audio;
@@ -92,6 +96,9 @@ struct vlmx_row {
 	int y;
 	int height;
 	int label_w;
+	int label_prefix_len;
+	int label_prefix_w;
+	int label_suffix_w;
 	double bar_x;
 	double bar_w;
 	double percent_x;
@@ -175,8 +182,12 @@ struct vlmx_state {
 	int scroll_offset;
 	bool label_scroll_active;
 	struct vlmx_key label_scroll_key;
-	uint64_t label_scroll_start_ms;
 	int label_scroll_width;
+	int label_scroll_max;
+	int label_scroll_offset;
+	int label_scroll_dir;
+	int label_scroll_hold;
+	uint64_t label_scroll_next_ms;
 
 	struct vlmx_layout layout;
 };
