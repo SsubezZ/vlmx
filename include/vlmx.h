@@ -96,6 +96,7 @@ struct vlmx_row {
 	struct vlmx_media_target media_target;
 	int volume;
 	bool mute;
+	bool held; // Stream is held (temporarily kept after removal)
 
 	// Geometry in logical surface coordinates, filled by layout_rows().
 	int y;
@@ -115,6 +116,18 @@ struct vlmx_row {
 struct vlmx_group_id {
 	char identity[VL_MAX_NAME * 2];
 	uint32_t id;
+};
+
+struct vlmx_held_stream {
+	char key[VL_MAX_NAME * 3];
+	char label[VL_MAX_LABEL];
+	struct vlmx_media_target media_target;
+	uint32_t index;
+	int volume;
+	bool mute;
+	bool matched;
+	uint64_t expires_ms;
+	bool valid;
 };
 
 struct vlmx_override {
@@ -181,6 +194,14 @@ struct vlmx_state {
 	size_t group_id_capacity;
 	uint32_t next_group_id;
 
+	struct vlmx_held_stream held_streams[VLMX_MAX_OVERRIDES];
+
+	// Last real stream list, used to detect streams that vanished so they
+	// can be held briefly across a pause/resume.
+	struct vlmx_audio_stream *last_streams;
+	size_t last_stream_count;
+	size_t last_stream_capacity;
+
 	struct vlmx_override overrides[VLMX_MAX_OVERRIDES];
 
 	bool selection_touched;
@@ -244,6 +265,7 @@ void state_scroll(struct vlmx_state *state, double amount);
 int state_next_timeout_ms(struct vlmx_state *state);
 void state_tick(struct vlmx_state *state);
 void state_mark_panel_dirty(struct vlmx_state *state);
+bool state_media_controls_visible(const struct vlmx_state *state);
 
 // wayland.c
 bool wayland_init(struct vlmx_state *state);

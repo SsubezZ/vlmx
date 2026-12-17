@@ -67,6 +67,7 @@ struct vlmx_config {
 	bool show_source;
 	bool show_source_streams;
 	bool wheel_adjusts_volume;
+	int stream_hold_ms;
 
 	char *output;
 	uint32_t layer;

@@ -866,7 +866,7 @@ void render_panel(struct vlmx_surface *surface) {
 	// Draw highlights first so text sits on top of them.
 	for (size_t i = 0; i < state->row_count; i++) {
 		struct vlmx_row *row = &state->rows[i];
-		if (row->kind == VL_ROW_MESSAGE) {
+		if (row->kind == VL_ROW_MESSAGE || row->held) {
 			continue;
 		}
 		double y = view_top + row->y - state->scroll_offset;
@@ -912,10 +912,19 @@ void render_panel(struct vlmx_surface *surface) {
 		double content_y = y + config->row_padding.top;
 		int content_x = layout->inner_x + config->row_padding.left;
 		bool message = row->kind == VL_ROW_MESSAGE;
+		bool held = row->held;
 		uint32_t normal_text = config->row_text_color_set ?
 			config->row_text_color : config->text_color;
-		uint32_t text_color = (row->mute || message) ?
-			config->muted_color : normal_text;
+		uint32_t text_color;
+		if (message) {
+			text_color = config->muted_color;
+		} else if (held) {
+			text_color = config->muted_color;
+		} else if (row->mute) {
+			text_color = config->muted_color;
+		} else {
+			text_color = normal_text;
+		}
 		bool reveal = i == scroll_idx;
 		double label_x = content_x + row->label_indent;
 		double label_w = layout->label_col_w - row->label_indent;
@@ -930,11 +939,15 @@ void render_panel(struct vlmx_surface *surface) {
 		if (message) {
 			continue;
 		}
-		draw_bar(cairo, config, row, row->bar_x, content_y, row->bar_w,
-			layout->line_h);
+		if (!held) {
+			draw_bar(cairo, config, row, row->bar_x, content_y, row->bar_w,
+				layout->line_h);
+		}
 
 		char percent[64];
-		if (row->mute) {
+		if (held) {
+			snprintf(percent, sizeof(percent), "PAUSED");
+		} else if (row->mute) {
 			snprintf(percent, sizeof(percent), "%s",
 				config->mute_text);
 		} else {
@@ -943,7 +956,7 @@ void render_panel(struct vlmx_surface *surface) {
 		}
 		draw_percent(cairo, pango, config, percent, row->percent_x,
 			content_y, layout->line_h, text_color);
-		if (row_media_visible(state, row)) {
+		if (row_media_visible(state, row) && !held) {
 			bool has_player = false;
 			bool playing = false;
 			media_target_status(state->media, &row->media_target,
@@ -1000,6 +1013,9 @@ bool media_button_at(struct vlmx_state *state, double x, double y,
 	}
 	for (size_t r = 0; r < state->row_count; r++) {
 		struct vlmx_row *row = &state->rows[r];
+		if (row->held) {
+			continue;
+		}
 		double row_y = layout->inner_y + row->y - state->scroll_offset;
 		for (int i = 0; i < VL_MEDIA_BUTTON_COUNT; i++) {
 			struct vlmx_rect *rect = &row->media_buttons[i];

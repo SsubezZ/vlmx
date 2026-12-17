@@ -463,7 +463,7 @@ static void ensure_panel_layout(struct vlmx_state *state) {
 }
 
 static bool key_for_row(const struct vlmx_row *row, struct vlmx_key *key) {
-	if (row->kind == VL_ROW_MESSAGE) {
+	if (row->kind == VL_ROW_MESSAGE || row->held) {
 		*key = vlmx_key_none();
 		return false;
 	}

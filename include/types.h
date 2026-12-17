@@ -84,6 +84,7 @@ struct vlmx_audio_stream {
 	int channels;
 	int volume;
 	bool mute;
+	bool held; // Placeholder kept while a stream is temporarily gone
 };
 
 struct vlmx_audio_snapshot {
