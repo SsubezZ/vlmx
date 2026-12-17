@@ -192,15 +192,15 @@ static bool row_hovered(const struct vlmx_state *state,
 	return state->dragging && vlmx_key_eq(key, state->drag_key);
 }
 
-static bool state_uses_active_label_width(struct vlmx_state *state,
+static bool state_uses_long_label_width(struct vlmx_state *state,
 		PangoContext *pango, double normal_col_w) {
 	struct vlmx_config *config = &state->config;
-	if (config->active_label_width <= config->label_width) {
+	if (config->long_label_width <= config->label_width) {
 		return false;
 	}
 	for (size_t i = 0; i < state->row_count; i++) {
 		struct vlmx_row *row = &state->rows[i];
-		if (!row_hovered(state, row) && !row_selected(state, row)) {
+		if (row->kind == VL_ROW_MESSAGE) {
 			continue;
 		}
 		int label_w = measure_text_width(pango, config->font_desc,
@@ -263,9 +263,9 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 	out->line_h = line_h;
 	double normal_label_col_w = ceil(cell_w * config->label_width);
 	int label_width = config->label_width;
-	if (state_uses_active_label_width(state, pango,
+	if (state_uses_long_label_width(state, pango,
 			normal_label_col_w)) {
-		label_width = config->active_label_width;
+		label_width = config->long_label_width;
 	}
 	out->label_col_w = ceil(cell_w * label_width);
 	out->bar_w = config->bar_width + 2 * border_n;

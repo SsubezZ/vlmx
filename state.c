@@ -637,7 +637,7 @@ void state_select_step(struct vlmx_state *state, int dir) {
 		.valid = true,
 	};
 	ensure_selected_visible(state);
-	state_panel_content_changed(state);
+	state_mark_panel_dirty(state);
 }
 
 static ssize_t selected_row_index(struct vlmx_state *state) {

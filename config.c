@@ -216,7 +216,7 @@ void config_init_defaults(struct vlmx_config *config) {
 	config->row_padding = (struct vlmx_directional){0, 0, 0, 0};
 	config->row_border_size = 1;
 	config->label_width = 15;
-	config->active_label_width = 0;
+	config->long_label_width = 0;
 	config->column_spacing = 0;
 	config->row_spacing = 2;
 	config->section_spacing = 10;
@@ -328,8 +328,9 @@ static bool apply_option(struct vlmx_config *config, const char *name,
 		return parse_int_ge(value, &config->row_border_size, 0, 1000);
 	} else if (strcmp(name, "label-width") == 0) {
 		return parse_int_ge(value, &config->label_width, 1, 100);
-	} else if (strcmp(name, "active-label-width") == 0) {
-		return parse_int_ge(value, &config->active_label_width, 0, 100);
+	} else if (strcmp(name, "long-label-width") == 0 ||
+			strcmp(name, "active-label-width") == 0) {
+		return parse_int_ge(value, &config->long_label_width, 0, 100);
 	} else if (strcmp(name, "column-spacing") == 0) {
 		return parse_int_ge(value, &config->column_spacing, 0, 10000);
 	} else if (strcmp(name, "row-spacing") == 0) {
