@@ -204,6 +204,7 @@ void config_init_defaults(struct vlmx_config *config) {
 	config->row_text_color_set = false;
 	config->bar_fill_color = 0xADD3E7FF;
 	config->bar_empty_color = 0x1D262BFF;
+	config->bar_border_color = 0x00000000;
 	config->muted_color = 0x718A96FF;
 	config->hover_color = 0xADD3E726;
 	config->selected_color = 0xADD3E740;
@@ -301,6 +302,8 @@ static bool apply_option(struct vlmx_config *config, const char *name,
 		return parse_color(value, &config->bar_fill_color);
 	} else if (strcmp(name, "bar-empty-color") == 0) {
 		return parse_color(value, &config->bar_empty_color);
+	} else if (strcmp(name, "bar-border-color") == 0) {
+		return parse_color(value, &config->bar_border_color);
 	} else if (strcmp(name, "muted-color") == 0) {
 		return parse_color(value, &config->muted_color);
 	} else if (strcmp(name, "hover-color") == 0) {

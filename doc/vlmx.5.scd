@@ -101,6 +101,12 @@ ignored. Values may be surrounded by whitespace.
 
 	Default: #1d262bff
 
+*bar-border-color*=_color_
+	Color of the 1px border around volume bars. Fully transparent disables
+	it.
+
+	Default: #00000000
+
 *muted-color*=_color_
 	Color used for muted labels, percentages and bar fill.
 
@@ -306,6 +312,7 @@ bottom-left.
 	row-border-color=#00000000
 	bar-fill-color=#add3e7ff
 	bar-empty-color=#1d262bff
+	bar-border-color=#00000000
 	muted-color=#718a96ff
 
 	sink-label=VOLUME
