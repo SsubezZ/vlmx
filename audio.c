@@ -184,23 +184,33 @@ static void request_source_info_locked(struct vlmx_audio *audio) {
 		audio->default_source_name, source_info_cb, audio);
 }
 
+static const char *proplist_nonempty(const pa_proplist *proplist,
+		const char *key) {
+	if (proplist == NULL) {
+		return NULL;
+	}
+	const char *value = pa_proplist_gets(proplist, key);
+	return value != NULL && value[0] != '\0' ? value : NULL;
+}
+
 static void proplist_label(const pa_proplist *proplist, uint32_t index,
 		char *out, size_t out_size) {
-	const char *label = NULL;
-	if (proplist != NULL) {
-		label = pa_proplist_gets(proplist, PA_PROP_APPLICATION_NAME);
-		if (label == NULL || label[0] == '\0') {
-			label = pa_proplist_gets(proplist, PA_PROP_MEDIA_NAME);
-		}
-		if (label == NULL || label[0] == '\0') {
-			label = pa_proplist_gets(proplist,
-				PA_PROP_APPLICATION_PROCESS_BINARY);
-		}
-		if (label == NULL || label[0] == '\0') {
-			label = pa_proplist_gets(proplist, PA_PROP_APPLICATION_ID);
-		}
+	const char *app = proplist_nonempty(proplist,
+		PA_PROP_APPLICATION_NAME);
+	const char *media = proplist_nonempty(proplist, PA_PROP_MEDIA_NAME);
+	if (app != NULL && media != NULL && strcmp(app, media) != 0) {
+		snprintf(out, out_size, "%s \xE2\x80\x94 %s", app, media);
+		return;
 	}
-	if (label == NULL || label[0] == '\0') {
+	const char *label = app != NULL ? app : media;
+	if (label == NULL) {
+		label = proplist_nonempty(proplist,
+			PA_PROP_APPLICATION_PROCESS_BINARY);
+	}
+	if (label == NULL) {
+		label = proplist_nonempty(proplist, PA_PROP_APPLICATION_ID);
+	}
+	if (label == NULL) {
 		snprintf(out, out_size, "Stream %u", index);
 		return;
 	}

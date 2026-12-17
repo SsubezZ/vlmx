@@ -232,6 +232,26 @@ static bool key_exists(const struct vlmx_state *state,
 	return false;
 }
 
+static void stream_row_label(const struct vlmx_audio_stream *streams,
+		size_t count, size_t idx, char *out, size_t out_size) {
+	const char *base = streams[idx].label;
+	size_t total = 0;
+	size_t ordinal = 0;
+	for (size_t j = 0; j < count; j++) {
+		if (strcmp(streams[j].label, base) == 0) {
+			total++;
+			if (j <= idx) {
+				ordinal++;
+			}
+		}
+	}
+	if (total > 1) {
+		snprintf(out, out_size, "%s (%zu)", base, ordinal);
+	} else {
+		snprintf(out, out_size, "%s", base);
+	}
+}
+
 static void validate_key(struct vlmx_key *key, const struct vlmx_row *rows,
 		size_t count) {
 	if (key->valid && !key_exists(NULL, rows, count, *key)) {
@@ -277,8 +297,8 @@ bool state_sync_rows(struct vlmx_state *state) {
 				.volume = snapshot.streams[i].volume,
 				.mute = snapshot.streams[i].mute,
 			};
-			snprintf(row.label, sizeof(row.label), "%s",
-				snapshot.streams[i].label);
+			stream_row_label(snapshot.streams, snapshot.stream_count, i,
+				row.label, sizeof(row.label));
 			append_row(state, &new_rows, &new_count, &new_cap, row);
 		}
 	}
@@ -301,8 +321,9 @@ bool state_sync_rows(struct vlmx_state *state) {
 				.volume = snapshot.source_streams[i].volume,
 				.mute = snapshot.source_streams[i].mute,
 			};
-			snprintf(row.label, sizeof(row.label), "%s",
-				snapshot.source_streams[i].label);
+			stream_row_label(snapshot.source_streams,
+				snapshot.source_stream_count, i, row.label,
+				sizeof(row.label));
 			append_row(state, &new_rows, &new_count, &new_cap, row);
 		}
 	}
