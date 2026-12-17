@@ -20,16 +20,16 @@ static double min_double(double a, double b) {
 	return a < b ? a : b;
 }
 
-static void rounded_rect(cairo_t *cairo, double x, double y, double w,
-		double h, struct vlmx_directional radii) {
+static void rounded_rect_radii(cairo_t *cairo, double x, double y, double w,
+		double h, double tl, double tr, double br, double bl) {
 	if (w <= 0 || h <= 0) {
 		return;
 	}
 	double max_r = min_double(w / 2.0, h / 2.0);
-	double tl = radii.top < max_r ? radii.top : max_r;
-	double tr = radii.right < max_r ? radii.right : max_r;
-	double br = radii.bottom < max_r ? radii.bottom : max_r;
-	double bl = radii.left < max_r ? radii.left : max_r;
+	if (tl > max_r) tl = max_r;
+	if (tr > max_r) tr = max_r;
+	if (br > max_r) br = max_r;
+	if (bl > max_r) bl = max_r;
 	if (tl < 0) tl = 0;
 	if (tr < 0) tr = 0;
 	if (br < 0) br = 0;
@@ -43,12 +43,26 @@ static void rounded_rect(cairo_t *cairo, double x, double y, double w,
 	cairo_close_path(cairo);
 }
 
-static void stroke_rounded_border(cairo_t *cairo, double x, double y,
-		double w, double h, struct vlmx_directional radii, int border_size,
+static void rounded_rect(cairo_t *cairo, double x, double y, double w,
+		double h, struct vlmx_directional radii) {
+	rounded_rect_radii(cairo, x, y, w, h, radii.top, radii.right,
+		radii.bottom, radii.left);
+}
+
+static void rounded_rect_uniform(cairo_t *cairo, double x, double y,
+		double w, double h, double radius) {
+	rounded_rect_radii(cairo, x, y, w, h, radius, radius, radius, radius);
+}
+
+static void fill_rounded_border(cairo_t *cairo, double x, double y,
+		double w, double h, double radius, int border_size,
 		uint32_t color) {
 	if (border_size <= 0 || (color & 0xFF) == 0 || w <= 0 || h <= 0) {
 		return;
 	}
+	double max_radius = min_double(w, h) / 2.0;
+	if (radius > max_radius) radius = max_radius;
+	if (radius < 0) radius = 0;
 	double n = border_size;
 	double limit = min_double(w, h) / 2.0;
 	if (n > limit) {
@@ -57,10 +71,28 @@ static void stroke_rounded_border(cairo_t *cairo, double x, double y,
 	if (n <= 0) {
 		return;
 	}
-	rounded_rect(cairo, x + n / 2.0, y + n / 2.0, w - n, h - n, radii);
+	cairo_new_path(cairo);
+	rounded_rect_uniform(cairo, x, y, w, h, radius);
+	double inner_w = w - 2.0 * n;
+	double inner_h = h - 2.0 * n;
+	if (inner_w > 0 && inner_h > 0) {
+		double inner_radius = radius - n;
+		if (inner_radius < 0) {
+			inner_radius = 0;
+		}
+		double max_inner = min_double(inner_w, inner_h) / 2.0;
+		if (inner_radius > max_inner) {
+			inner_radius = max_inner;
+		}
+		rounded_rect_uniform(cairo, x + n, y + n, inner_w, inner_h,
+			inner_radius);
+		cairo_set_fill_rule(cairo, CAIRO_FILL_RULE_EVEN_ODD);
+	} else {
+		cairo_set_fill_rule(cairo, CAIRO_FILL_RULE_WINDING);
+	}
 	set_source_color(cairo, color);
-	cairo_set_line_width(cairo, n);
-	cairo_stroke(cairo);
+	cairo_fill(cairo);
+	cairo_set_fill_rule(cairo, CAIRO_FILL_RULE_WINDING);
 }
 
 static int measure_text_width(PangoContext *pango,
@@ -169,9 +201,9 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 
 	out->cell_w = cell_w;
 	out->line_h = line_h;
-	out->label_col_w = cell_w * config->label_width;
+	out->label_col_w = ceil(cell_w * config->label_width);
 	out->bar_w = config->bar_width;
-	out->percent_col_w = percent_col_w;
+	out->percent_col_w = ceil(percent_col_w);
 	out->content_h = content_height(state, line_h);
 	int border = config->border_size * 2;
 	out->natural_width = border + config->padding.left +
@@ -299,43 +331,56 @@ static void draw_bar(cairo_t *cairo, struct vlmx_config *config,
 	}
 
 	double h = config->bar_height;
-	double bar_y = y + (row_h - h) / 2.0;
-	double max_radius = h / 2.0;
-	double radius = config->bar_radius < max_radius ?
-		config->bar_radius : max_radius;
-	if (radius < 0) {
-		radius = 0;
-	}
-	struct vlmx_directional radii = {
-		.top = (int)lround(radius),
-		.right = (int)lround(radius),
-		.bottom = (int)lround(radius),
-		.left = (int)lround(radius),
-	};
+	double bar_x = floor(x + 0.5);
+	double bar_y = floor(y + (row_h - h) / 2.0 + 0.5);
+	double max_radius = min_double(bar_w, h) / 2.0;
+	double radius = config->bar_radius;
+	if (radius > max_radius) radius = max_radius;
+	if (radius < 0) radius = 0;
 
-	rounded_rect(cairo, x, bar_y, bar_w, h, radii);
+	double border_n = (config->bar_border_color & 0xFF) != 0 ?
+		config->bar_border_size : 0;
+	if (border_n < 0) border_n = 0;
+	double border_limit = min_double(bar_w, h) / 2.0;
+	if (border_n > border_limit) border_n = border_limit;
+	double inner_x = bar_x + border_n;
+	double inner_y = bar_y + border_n;
+	double inner_w = bar_w - 2.0 * border_n;
+	double inner_h = h - 2.0 * border_n;
+
+	rounded_rect_uniform(cairo, bar_x, bar_y, bar_w, h, radius);
 	set_source_color(cairo, config->bar_empty_color);
 	cairo_fill(cairo);
 
-	double fill_w = bar_w * fraction;
-	if (fill_w > 0) {
-		double fill_radius = radius;
-		if (fill_radius > fill_w / 4.0) {
-			fill_radius = fill_w / 4.0;
+	if (inner_w > 0 && inner_h > 0) {
+		double inner_radius = radius - border_n;
+		if (inner_radius < 0) {
+			inner_radius = 0;
 		}
-		struct vlmx_directional fill_radii = {
-			.top = (int)lround(fill_radius),
-			.right = (int)lround(fill_radius),
-			.bottom = (int)lround(fill_radius),
-			.left = (int)lround(fill_radius),
-		};
-		rounded_rect(cairo, x, bar_y, fill_w, h, fill_radii);
-		set_source_color(cairo, row->mute ? config->muted_color :
-			config->bar_fill_color);
-		cairo_fill(cairo);
+		double max_inner_radius = min_double(inner_w, inner_h) / 2.0;
+		if (inner_radius > max_inner_radius) {
+			inner_radius = max_inner_radius;
+		}
+		double fill_w = inner_w * fraction;
+		if (fill_w > 0) {
+			cairo_save(cairo);
+			rounded_rect_uniform(cairo, inner_x, inner_y, inner_w,
+				inner_h, inner_radius);
+			cairo_clip(cairo);
+			double fill_radius = inner_radius;
+			if (fraction < 1.0 && fill_radius > fill_w / 4.0) {
+				fill_radius = fill_w / 4.0;
+			}
+			rounded_rect_uniform(cairo, inner_x, inner_y, fill_w,
+				inner_h, fill_radius);
+			set_source_color(cairo, row->mute ?
+				config->muted_color : config->bar_fill_color);
+			cairo_fill(cairo);
+			cairo_restore(cairo);
+		}
 	}
 
-	stroke_rounded_border(cairo, x, bar_y, bar_w, h, radii,
+	fill_rounded_border(cairo, bar_x, bar_y, bar_w, h, radius,
 		config->bar_border_size, config->bar_border_color);
 }
 
@@ -439,28 +484,28 @@ void render_panel(struct vlmx_surface *surface) {
 				y > layout->inner_y + layout->inner_h) {
 			continue;
 		}
-		struct vlmx_directional radii = {4, 4, 4, 4};
+		const double row_radius = 4.0;
 		if ((config->row_background_color & 0xFF) != 0) {
-			rounded_rect(cairo, layout->inner_x, y,
-				layout->inner_w, row_h, radii);
+			rounded_rect_uniform(cairo, layout->inner_x, y,
+				layout->inner_w, row_h, row_radius);
 			set_source_color(cairo, config->row_background_color);
 			cairo_fill(cairo);
 		}
 		if (row_selected(state, row)) {
-			rounded_rect(cairo, layout->inner_x, y,
-				layout->inner_w, row_h, radii);
+			rounded_rect_uniform(cairo, layout->inner_x, y,
+				layout->inner_w, row_h, row_radius);
 			set_source_color(cairo, config->selected_color);
 			cairo_fill(cairo);
 		}
 		if (row_hovered(state, row)) {
-			rounded_rect(cairo, layout->inner_x, y,
-				layout->inner_w, row_h, radii);
+			rounded_rect_uniform(cairo, layout->inner_x, y,
+				layout->inner_w, row_h, row_radius);
 			set_source_color(cairo, config->hover_color);
 			cairo_fill(cairo);
 		}
-		stroke_rounded_border(cairo, layout->inner_x, y,
-			layout->inner_w, row_h, radii, config->row_border_size,
-			config->row_border_color);
+		fill_rounded_border(cairo, layout->inner_x, y,
+			layout->inner_w, row_h, row_radius,
+			config->row_border_size, config->row_border_color);
 	}
 
 	for (size_t i = 0; i < state->row_count; i++) {

@@ -35,8 +35,8 @@ subscriptions.
 - Stream labels combine app and media names, with duplicate labels numbered
 - Optimistic overrides so dragging and scrolling feel immediate
 - Optional font, width, max-height, padding, margin, border, colors, labels,
-  bar size and radius, row padding, spacing, steps, layers, anchors, and
-  output selection
+  bar dimensions, radius and border thickness, row padding and border size,
+  spacing, steps, layers, anchors, and output selection
 - `include` directive for splitting configuration up
 - `SIGHUP` reloads the configuration while the mixer is open
 
