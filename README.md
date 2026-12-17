@@ -82,9 +82,8 @@ commands. There is no systemd service to install.
 | Left click / drag on a bar | Set that row's volume (maps to 0..its `max-volume-*` limit) |
 | Wheel over a bar or percentage | Adjust that row's volume by `volume-step` |
 | Wheel elsewhere | Scroll the list when it overflows |
-| Left click on a percentage | Toggle mute for that row |
+| Left click elsewhere on a row | Select the row and toggle mute on release |
 | Middle click on a row | Toggle mute for that row |
-| Left click on a label | Select the row |
 | Up / Down | Select previous / next row (hold to repeat) |
 | Left / Right | Adjust selected row's volume (Shift: 1% steps; hold to repeat) |
 | `m` | Toggle mute for the selected row |

@@ -303,7 +303,8 @@ bottom-left.
 
 - Left click or drag on a bar: set the row's volume across 0..the limit
   configured for that row's category.
-- Left click on the percentage column: toggle mute.
+- Left click anywhere on a row outside the bar: select the row and toggle
+  mute on release.
 - Middle click on a row: toggle mute.
 - Mouse wheel over a bar or percentage: adjust that row's volume.
 - Mouse wheel elsewhere: scroll the list.
