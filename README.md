@@ -15,14 +15,16 @@ Microphone     ██████░░░░░░░░░░░░░░  30
 ```
 
 The default output is shown as `VOLUME`, each application playback stream gets
-its own row, and the default input is shown as `Microphone`. Rows update live
-through PipeWire/PulseAudio subscriptions.
+its own row, the default input is shown as `Microphone`, and recording streams
+get their own rows. Rows update live through PipeWire/PulseAudio
+subscriptions.
 
 ## Features
 
 - One-shot rofi-style toggle: run `vlmx` to open, run it again to close
 - Centered overlay with a dimmed full-screen backdrop
-- Default sink, one row per stream, and default source rows
+- Default sink, one row per playback stream, default source, and one row per
+  recording stream
 - Continuous pixel-based Cairo volume bars and right-aligned percentages
 - Click/drag bars, mouse wheel volume and scrolling, mute toggling
 - Keyboard navigation: Up/Down to select, Left/Right to adjust, `m` to mute
@@ -76,7 +78,7 @@ commands. There is no systemd service to install.
 
 | Input | Action |
 | --- | --- |
-| Left click / drag on a bar | Set that row's volume (maps to 0..`max-volume`) |
+| Left click / drag on a bar | Set that row's volume (maps to 0..its `max-volume-*` limit) |
 | Wheel over a bar or percentage | Adjust that row's volume by `volume-step` |
 | Wheel elsewhere | Scroll the list when it overflows |
 | Left click on a percentage | Toggle mute for that row |
@@ -90,10 +92,12 @@ commands. There is no systemd service to install.
 | Escape | Dismiss the mixer and exit |
 | Left click on the backdrop | Dismiss the mixer and exit |
 
-`max-volume` defaults to 100. The bar fill shows `volume / max-volume`
-clamped to 0-100%, dragging maps the bar across 0..`max-volume`, and wheel
-and keyboard adjustments clamp at `max-volume`. The percentage column always
-shows the actual volume value; above `max-volume` the bar stays full.
+Volume limits are configured per row category with `max-volume-sink`,
+`max-volume-streams`, `max-volume-source`, and `max-volume-source-streams`;
+each defaults to 100. The bar fill shows `volume / max-volume-*` clamped to
+0-100%, dragging maps the bar across 0..`max-volume-*`, and wheel and keyboard
+adjustments clamp at that category's limit. The percentage column always
+shows the actual volume value; above the limit the bar stays full.
 
 ## Configuration
 
@@ -129,7 +133,10 @@ bar-radius=2
 row-padding=0
 label-width=15
 volume-step=5
-max-volume=100
+max-volume-sink=100
+max-volume-streams=100
+max-volume-source=100
+max-volume-source-streams=100
 anchor=center
 close-on-click-outside=1
 ```

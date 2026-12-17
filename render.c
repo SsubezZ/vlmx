@@ -69,6 +69,7 @@ static int row_group(enum vlmx_row_kind kind) {
 	case VL_ROW_STREAM:
 		return 0;
 	case VL_ROW_SOURCE:
+	case VL_ROW_SOURCE_STREAM:
 		return 1;
 	default:
 		return 2;
@@ -124,7 +125,20 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 		line_h = config->bar_height;
 	}
 
-	int percent_cols = measure_digits(config->max_volume) +
+	int max_volume = 100;
+	if (config->max_volume_sink > max_volume) {
+		max_volume = config->max_volume_sink;
+	}
+	if (config->max_volume_streams > max_volume) {
+		max_volume = config->max_volume_streams;
+	}
+	if (config->max_volume_source > max_volume) {
+		max_volume = config->max_volume_source;
+	}
+	if (config->max_volume_source_streams > max_volume) {
+		max_volume = config->max_volume_source_streams;
+	}
+	int percent_cols = measure_digits(max_volume) +
 		(int)strlen(config->percent_suffix);
 	if (percent_cols < 4) {
 		percent_cols = 4;
@@ -258,7 +272,7 @@ static void draw_bar(cairo_t *cairo, struct vlmx_config *config,
 	if (bar_w <= 0 || config->bar_height <= 0) {
 		return;
 	}
-	int max_volume = config->max_volume > 0 ? config->max_volume : 100;
+	int max_volume = config_max_volume_for_kind(config, row->kind);
 	double fraction = (double)row->volume / (double)max_volume;
 	if (fraction < 0) {
 		fraction = 0;

@@ -45,12 +45,16 @@ struct vlmx_config {
 
 	int volume_step;
 	int scroll_step;
-	int max_volume;
+	int max_volume_sink;
+	int max_volume_streams;
+	int max_volume_source;
+	int max_volume_source_streams;
 
 	bool close_on_click_outside;
 	bool show_sink;
 	bool show_streams;
 	bool show_source;
+	bool show_source_streams;
 	bool wheel_adjusts_volume;
 
 	char *output;
@@ -62,5 +66,7 @@ void config_init_defaults(struct vlmx_config *config);
 void config_finish(struct vlmx_config *config);
 bool config_load_file(struct vlmx_config *config, const char *path);
 char *config_default_path(void);
+int config_max_volume_for_kind(const struct vlmx_config *config,
+	enum vlmx_row_kind kind);
 
 #endif

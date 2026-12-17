@@ -246,6 +246,10 @@ bool state_sync_rows(struct vlmx_state *state) {
 		qsort(snapshot.streams, snapshot.stream_count,
 			sizeof(*snapshot.streams), stream_index_cmp);
 	}
+	if (snapshot.source_stream_count > 1) {
+		qsort(snapshot.source_streams, snapshot.source_stream_count,
+			sizeof(*snapshot.source_streams), stream_index_cmp);
+	}
 
 	uint64_t now = vlmx_now_ms();
 	prune_overrides(state, now, NULL);
@@ -288,6 +292,19 @@ bool state_sync_rows(struct vlmx_state *state) {
 		snprintf(row.label, sizeof(row.label), "%s",
 			state->config.source_label);
 		append_row(state, &new_rows, &new_count, &new_cap, row);
+	}
+	if (state->config.show_source_streams) {
+		for (size_t i = 0; i < snapshot.source_stream_count; i++) {
+			struct vlmx_row row = {
+				.kind = VL_ROW_SOURCE_STREAM,
+				.index = snapshot.source_streams[i].index,
+				.volume = snapshot.source_streams[i].volume,
+				.mute = snapshot.source_streams[i].mute,
+			};
+			snprintf(row.label, sizeof(row.label), "%s",
+				snapshot.source_streams[i].label);
+			append_row(state, &new_rows, &new_count, &new_cap, row);
+		}
 	}
 	if (new_count == 0) {
 		struct vlmx_row row = {
@@ -467,7 +484,8 @@ void state_set_row_volume(struct vlmx_state *state, size_t row_idx,
 	if (row == NULL || row->kind == VL_ROW_MESSAGE) {
 		return;
 	}
-	volume = clamp_int(volume, 0, state->config.max_volume);
+	volume = clamp_int(volume, 0,
+		config_max_volume_for_kind(&state->config, row->kind));
 	struct vlmx_key key = {.kind = row->kind, .index = row->index,
 		.valid = true};
 	override_set_volume(state, key, volume);

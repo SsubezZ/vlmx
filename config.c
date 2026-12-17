@@ -220,12 +220,16 @@ void config_init_defaults(struct vlmx_config *config) {
 
 	config->volume_step = 5;
 	config->scroll_step = 40;
-	config->max_volume = 100;
+	config->max_volume_sink = 100;
+	config->max_volume_streams = 100;
+	config->max_volume_source = 100;
+	config->max_volume_source_streams = 100;
 
 	config->close_on_click_outside = true;
 	config->show_sink = true;
 	config->show_streams = true;
 	config->show_source = true;
+	config->show_source_streams = true;
 	config->wheel_adjusts_volume = true;
 
 	config->output = strdup("");
@@ -319,8 +323,15 @@ static bool apply_option(struct vlmx_config *config, const char *name,
 		return parse_int_ge(value, &config->volume_step, 1, 100);
 	} else if (strcmp(name, "scroll-step") == 0) {
 		return parse_int_ge(value, &config->scroll_step, 1, 10000);
-	} else if (strcmp(name, "max-volume") == 0) {
-		return parse_int_ge(value, &config->max_volume, 1, 1000);
+	} else if (strcmp(name, "max-volume-sink") == 0) {
+		return parse_int_ge(value, &config->max_volume_sink, 1, 1000);
+	} else if (strcmp(name, "max-volume-streams") == 0) {
+		return parse_int_ge(value, &config->max_volume_streams, 1, 1000);
+	} else if (strcmp(name, "max-volume-source") == 0) {
+		return parse_int_ge(value, &config->max_volume_source, 1, 1000);
+	} else if (strcmp(name, "max-volume-source-streams") == 0) {
+		return parse_int_ge(value, &config->max_volume_source_streams,
+			1, 1000);
 	} else if (strcmp(name, "close-on-click-outside") == 0) {
 		return parse_bool(value, &config->close_on_click_outside);
 	} else if (strcmp(name, "show-sink") == 0) {
@@ -329,6 +340,8 @@ static bool apply_option(struct vlmx_config *config, const char *name,
 		return parse_bool(value, &config->show_streams);
 	} else if (strcmp(name, "show-source") == 0) {
 		return parse_bool(value, &config->show_source);
+	} else if (strcmp(name, "show-source-streams") == 0) {
+		return parse_bool(value, &config->show_source_streams);
 	} else if (strcmp(name, "wheel-adjusts-volume") == 0) {
 		return parse_bool(value, &config->wheel_adjusts_volume);
 	} else if (strcmp(name, "output") == 0) {
@@ -488,4 +501,26 @@ char *config_default_path(void) {
 		return NULL;
 	}
 	return path;
+}
+
+int config_max_volume_for_kind(const struct vlmx_config *config,
+		enum vlmx_row_kind kind) {
+	int value = 100;
+	switch (kind) {
+	case VL_ROW_SINK:
+		value = config->max_volume_sink;
+		break;
+	case VL_ROW_STREAM:
+		value = config->max_volume_streams;
+		break;
+	case VL_ROW_SOURCE:
+		value = config->max_volume_source;
+		break;
+	case VL_ROW_SOURCE_STREAM:
+		value = config->max_volume_source_streams;
+		break;
+	case VL_ROW_MESSAGE:
+		break;
+	}
+	return value > 0 ? value : 100;
 }
