@@ -727,6 +727,17 @@ static void reset_pointer_state(struct vlmx_state *state) {
 static void select_initial_row(struct vlmx_state *state) {
 	for (size_t i = 0; i < state->row_count; i++) {
 		struct vlmx_row *row = &state->rows[i];
+		if (row->kind != VL_ROW_SINK) {
+			continue;
+		}
+		struct vlmx_key key = {.kind = row->kind, .index = row->index,
+			.valid = true};
+		state->hovered = key;
+		state->selected = key;
+		return;
+	}
+	for (size_t i = 0; i < state->row_count; i++) {
+		struct vlmx_row *row = &state->rows[i];
 		if (row->kind == VL_ROW_MESSAGE) {
 			continue;
 		}
@@ -1031,12 +1042,28 @@ void state_media_command(struct vlmx_state *state, struct vlmx_key row_key,
 	}
 }
 
+static void media_selected(struct vlmx_state *state,
+		enum vlmx_media_button button) {
+	ssize_t idx = selected_row_index(state);
+	if (idx < 0) {
+		return;
+	}
+	struct vlmx_row *row = &state->rows[idx];
+	struct vlmx_key key = {.kind = row->kind, .index = row->index,
+		.valid = true};
+	state_media_command(state, key, button);
+}
+
 static bool key_repeats(uint32_t key) {
 	switch (key) {
 	case KEY_UP:
 	case KEY_DOWN:
 	case KEY_LEFT:
 	case KEY_RIGHT:
+	case KEY_K:
+	case KEY_J:
+	case KEY_H:
+	case KEY_L:
 	case KEY_PAGEUP:
 	case KEY_PAGEDOWN:
 		return true;
@@ -1052,19 +1079,32 @@ static void perform_key_action(struct vlmx_state *state, uint32_t key,
 		state_request_exit(state);
 		break;
 	case KEY_UP:
+	case KEY_K:
 		state_select_step(state, -1);
 		break;
 	case KEY_DOWN:
+	case KEY_J:
 		state_select_step(state, 1);
 		break;
 	case KEY_LEFT:
+	case KEY_H:
 		state_adjust_selected(state, -1, shift);
 		break;
 	case KEY_RIGHT:
+	case KEY_L:
 		state_adjust_selected(state, 1, shift);
 		break;
 	case KEY_M:
 		state_toggle_selected_mute(state);
+		break;
+	case KEY_SPACE:
+		media_selected(state, VL_MEDIA_PLAY_PAUSE);
+		break;
+	case KEY_COMMA:
+		media_selected(state, VL_MEDIA_PREVIOUS);
+		break;
+	case KEY_DOT:
+		media_selected(state, VL_MEDIA_NEXT);
 		break;
 	case KEY_PAGEUP:
 		state_scroll(state, -state->config.scroll_step);

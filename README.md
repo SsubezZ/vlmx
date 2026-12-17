@@ -101,9 +101,11 @@ There is no systemd service to install.
 | Left click elsewhere on a row | Select the row and toggle mute on release |
 | Left click an app group row | Mute or unmute every child stream |
 | Middle click on a row | Toggle mute for that row |
-| Up / Down | Select previous / next row (hold to repeat) |
-| Left / Right | Adjust selected row's volume (Shift: 1% steps; hold to repeat) |
+| Up / Down or `k` / `j` | Select previous / next row (hold to repeat) |
+| Left / Right or `h` / `l` | Adjust selected row's volume (Shift: 1% steps; hold to repeat) |
 | `m` | Toggle mute for the selected row |
+| Space | Play/pause for the selected row's media player |
+| `,` / `.` | Previous / next track for the selected row's media player |
 | Page Up / Page Down | Scroll the list (hold to repeat) |
 | Home / End | Scroll to the top / bottom |
 | Escape | Dismiss the mixer and exit |
