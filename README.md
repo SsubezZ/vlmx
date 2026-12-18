@@ -3,7 +3,7 @@
 A small, standalone Wayland volume mixer on a `wlr-layer-shell` surface.
 
 <p align="center">
-  <img width="524" height="335" alt="vlmx" src="https://github.com/user-attachments/assets/d9183801-a1f8-49b6-ba67-b931b0a299a2" />
+<img width="524" height="335" alt="vlmx" src="https://github.com/user-attachments/assets/80db907f-020e-444f-a425-c75daac2427a" />
 </p>
 
 ## Dependencies
