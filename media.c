@@ -1,4 +1,3 @@
-#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/eventfd.h>
@@ -34,6 +33,23 @@ struct vlmx_media_command_request {
 	struct vlmx_media_target target;
 	enum vlmx_media_command command;
 };
+
+static void media_free_unthreaded(struct vlmx_media *media) {
+	if (media->players != NULL) {
+		g_ptr_array_free(media->players, TRUE);
+	}
+	if (media->loop != NULL) {
+		g_main_loop_unref(media->loop);
+	}
+	if (media->context != NULL) {
+		g_main_context_unref(media->context);
+	}
+	g_mutex_clear(&media->lock);
+	if (media->wake_fd >= 0) {
+		close(media->wake_fd);
+	}
+	free(media);
+}
 
 static void media_player_free(gpointer data) {
 	struct vlmx_media_player *entry = data;
@@ -360,29 +376,13 @@ struct vlmx_media *media_create(void) {
 	media->players = g_ptr_array_new_with_free_func(media_player_free);
 	if (media->context == NULL || media->loop == NULL ||
 			media->players == NULL) {
-		if (media->players != NULL) {
-			g_ptr_array_free(media->players, TRUE);
-		}
-		if (media->loop != NULL) {
-			g_main_loop_unref(media->loop);
-		}
-		if (media->context != NULL) {
-			g_main_context_unref(media->context);
-		}
-		g_mutex_clear(&media->lock);
-		close(media->wake_fd);
-		free(media);
+		media_free_unthreaded(media);
 		return NULL;
 	}
 	media->thread = g_thread_try_new("vlmx-media", media_thread_main,
 		media, NULL);
 	if (media->thread == NULL) {
-		g_ptr_array_free(media->players, TRUE);
-		g_main_loop_unref(media->loop);
-		g_main_context_unref(media->context);
-		g_mutex_clear(&media->lock);
-		close(media->wake_fd);
-		free(media);
+		media_free_unthreaded(media);
 		return NULL;
 	}
 	return media;
@@ -399,20 +399,7 @@ void media_destroy(struct vlmx_media *media) {
 		g_thread_join(media->thread);
 		media->thread = NULL;
 	}
-	if (media->players != NULL) {
-		g_ptr_array_free(media->players, TRUE);
-	}
-	if (media->loop != NULL) {
-		g_main_loop_unref(media->loop);
-	}
-	if (media->context != NULL) {
-		g_main_context_unref(media->context);
-	}
-	g_mutex_clear(&media->lock);
-	if (media->wake_fd >= 0) {
-		close(media->wake_fd);
-	}
-	free(media);
+	media_free_unthreaded(media);
 }
 
 int media_get_fd(struct vlmx_media *media) {
@@ -429,7 +416,7 @@ void media_handle_wakeup(struct vlmx_media *media) {
 	}
 }
 
-bool media_target_status(struct vlmx_media *media,
+void media_target_status(struct vlmx_media *media,
 		const struct vlmx_media_target *target, bool *has_player,
 		bool *playing) {
 	bool has = false;
@@ -450,7 +437,6 @@ bool media_target_status(struct vlmx_media *media,
 	if (playing != NULL) {
 		*playing = active;
 	}
-	return has;
 }
 
 void media_target_command(struct vlmx_media *media,

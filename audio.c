@@ -67,6 +67,22 @@ static pa_volume_t percent_to_volume(int percent) {
 	return (pa_volume_t)((uint64_t)percent * PA_VOLUME_NORM / 100);
 }
 
+static void set_cvolume_channels(pa_cvolume *volume, int channels,
+		pa_volume_t value) {
+	pa_cvolume_set(volume, channels > 0 ? channels : 1, value);
+}
+
+static void update_device_info(struct vlmx_audio_device *device,
+		uint32_t index, const pa_cvolume *volume,
+		const pa_channel_map *map, bool mute) {
+	device->present = true;
+	device->index = index;
+	device->channels = volume->channels > 0 ?
+		volume->channels : map->channels;
+	device->volume = cvolume_percent(volume);
+	device->mute = mute;
+}
+
 static void clear_model_locked(struct vlmx_audio *audio) {
 	free(audio->streams);
 	audio->streams = NULL;
@@ -123,18 +139,11 @@ static void server_info_cb(pa_context *context, const pa_server_info *info,
 static void sink_info_cb(pa_context *context, const pa_sink_info *info,
 		int eol, void *userdata) {
 	struct vlmx_audio *audio = userdata;
-	if (info == NULL) {
+	if (info == NULL || strcmp(info->name, audio->default_sink_name) != 0) {
 		return;
 	}
-	if (strcmp(info->name, audio->default_sink_name) != 0) {
-		return;
-	}
-	audio->sink.present = true;
-	audio->sink.index = info->index;
-	audio->sink.channels = info->volume.channels > 0 ?
-		info->volume.channels : info->channel_map.channels;
-	audio->sink.volume = cvolume_percent(&info->volume);
-	audio->sink.mute = info->mute;
+	update_device_info(&audio->sink, info->index, &info->volume,
+		&info->channel_map, info->mute);
 	audio->has_sink = true;
 	audio_signal(audio);
 }
@@ -142,29 +151,33 @@ static void sink_info_cb(pa_context *context, const pa_sink_info *info,
 static void source_info_cb(pa_context *context, const pa_source_info *info,
 		int eol, void *userdata) {
 	struct vlmx_audio *audio = userdata;
-	if (info == NULL) {
+	if (info == NULL ||
+			strcmp(info->name, audio->default_source_name) != 0) {
 		return;
 	}
-	if (strcmp(info->name, audio->default_source_name) != 0) {
-		return;
-	}
-	audio->source.present = true;
-	audio->source.index = info->index;
-	audio->source.channels = info->volume.channels > 0 ?
-		info->volume.channels : info->channel_map.channels;
-	audio->source.volume = cvolume_percent(&info->volume);
-	audio->source.mute = info->mute;
+	update_device_info(&audio->source, info->index, &info->volume,
+		&info->channel_map, info->mute);
 	audio->has_source = true;
 	audio_signal(audio);
 }
 
-static void request_sink_info_locked(struct vlmx_audio *audio) {
+static bool device_info_request_ready(struct vlmx_audio *audio,
+		const char *name, struct vlmx_audio_device *device,
+		bool *has_device) {
 	if (audio->context == NULL || !audio->ready) {
-		return;
+		return false;
 	}
-	if (audio->default_sink_name[0] == '\0') {
-		audio->has_sink = false;
-		memset(&audio->sink, 0, sizeof(audio->sink));
+	if (name[0] == '\0') {
+		*has_device = false;
+		memset(device, 0, sizeof(*device));
+		return false;
+	}
+	return true;
+}
+
+static void request_sink_info_locked(struct vlmx_audio *audio) {
+	if (!device_info_request_ready(audio, audio->default_sink_name,
+			&audio->sink, &audio->has_sink)) {
 		return;
 	}
 	pa_context_get_sink_info_by_name(audio->context, audio->default_sink_name,
@@ -172,12 +185,8 @@ static void request_sink_info_locked(struct vlmx_audio *audio) {
 }
 
 static void request_source_info_locked(struct vlmx_audio *audio) {
-	if (audio->context == NULL || !audio->ready) {
-		return;
-	}
-	if (audio->default_source_name[0] == '\0') {
-		audio->has_source = false;
-		memset(&audio->source, 0, sizeof(audio->source));
+	if (!device_info_request_ready(audio, audio->default_source_name,
+			&audio->source, &audio->has_source)) {
 		return;
 	}
 	pa_context_get_source_info_by_name(audio->context,
@@ -568,6 +577,21 @@ void audio_tick(struct vlmx_audio *audio) {
 	pa_threaded_mainloop_unlock(audio->mainloop);
 }
 
+static void copy_streams_to_snapshot(
+		const struct vlmx_audio_stream *streams, size_t count,
+		struct vlmx_audio_stream **out, size_t *out_count) {
+	if (count == 0) {
+		return;
+	}
+	struct vlmx_audio_stream *copy = malloc(count * sizeof(*copy));
+	if (copy == NULL) {
+		return;
+	}
+	memcpy(copy, streams, count * sizeof(*copy));
+	*out = copy;
+	*out_count = count;
+}
+
 bool audio_snapshot(struct vlmx_audio *audio,
 		struct vlmx_audio_snapshot *snapshot) {
 	memset(snapshot, 0, sizeof(*snapshot));
@@ -585,28 +609,11 @@ bool audio_snapshot(struct vlmx_audio *audio,
 		if (audio->has_source) {
 			snapshot->source = audio->source;
 		}
-		if (audio->stream_count > 0) {
-			snapshot->streams = malloc(audio->stream_count *
-				sizeof(*snapshot->streams));
-			if (snapshot->streams != NULL) {
-				memcpy(snapshot->streams, audio->streams,
-					audio->stream_count * sizeof(*snapshot->streams));
-				snapshot->stream_count = audio->stream_count;
-			}
-		}
-		if (audio->source_stream_count > 0) {
-			snapshot->source_streams = malloc(
-				audio->source_stream_count *
-				sizeof(*snapshot->source_streams));
-			if (snapshot->source_streams != NULL) {
-				memcpy(snapshot->source_streams,
-					audio->source_streams,
-					audio->source_stream_count *
-					sizeof(*snapshot->source_streams));
-				snapshot->source_stream_count =
-					audio->source_stream_count;
-			}
-		}
+		copy_streams_to_snapshot(audio->streams, audio->stream_count,
+			&snapshot->streams, &snapshot->stream_count);
+		copy_streams_to_snapshot(audio->source_streams,
+			audio->source_stream_count, &snapshot->source_streams,
+			&snapshot->source_stream_count);
 	}
 	pa_threaded_mainloop_unlock(audio->mainloop);
 	return true;
@@ -635,23 +642,19 @@ void audio_set_volume(struct vlmx_audio *audio, enum vlmx_row_kind kind,
 	pa_cvolume volume;
 	if (kind == VL_ROW_SINK && audio->has_sink &&
 			audio->sink.index == index) {
-		int channels = audio->sink.channels > 0 ? audio->sink.channels : 1;
-		pa_cvolume_set(&volume, channels, value);
+		set_cvolume_channels(&volume, audio->sink.channels, value);
 		pa_context_set_sink_volume_by_index(audio->context, index, &volume,
 			NULL, NULL);
 	} else if (kind == VL_ROW_SOURCE && audio->has_source &&
 			audio->source.index == index) {
-		int channels = audio->source.channels > 0 ?
-			audio->source.channels : 1;
-		pa_cvolume_set(&volume, channels, value);
+		set_cvolume_channels(&volume, audio->source.channels, value);
 		pa_context_set_source_volume_by_index(audio->context, index, &volume,
 			NULL, NULL);
 	} else if (kind == VL_ROW_STREAM) {
 		struct vlmx_audio_stream *stream = find_stream_entry(
 			audio->streams, audio->stream_count, index);
 		if (stream != NULL) {
-			int channels = stream->channels > 0 ? stream->channels : 1;
-			pa_cvolume_set(&volume, channels, value);
+			set_cvolume_channels(&volume, stream->channels, value);
 			pa_context_set_sink_input_volume(audio->context, index, &volume,
 				NULL, NULL);
 		}
@@ -659,8 +662,7 @@ void audio_set_volume(struct vlmx_audio *audio, enum vlmx_row_kind kind,
 		struct vlmx_audio_stream *stream = find_stream_entry(
 			audio->source_streams, audio->source_stream_count, index);
 		if (stream != NULL) {
-			int channels = stream->channels > 0 ? stream->channels : 1;
-			pa_cvolume_set(&volume, channels, value);
+			set_cvolume_channels(&volume, stream->channels, value);
 			pa_context_set_source_output_volume(audio->context, index,
 				&volume, NULL, NULL);
 		}

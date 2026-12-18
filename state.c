@@ -63,7 +63,6 @@ void state_finish(struct vlmx_state *state) {
 	free(state->rows);
 	state->rows = NULL;
 	state->row_count = 0;
-	state->row_capacity = 0;
 	if (state->scratch_pango != NULL) {
 		g_object_unref(state->scratch_pango);
 	}
@@ -189,8 +188,7 @@ static void override_set_mute(struct vlmx_state *state, struct vlmx_key key,
 }
 
 static void apply_overrides(struct vlmx_state *state, struct vlmx_row *row) {
-	struct vlmx_key key = {.kind = row->kind, .index = row->index,
-		.valid = true};
+	struct vlmx_key key = vlmx_row_key(row);
 	struct vlmx_override *ov = find_override(state, key);
 	if (ov == NULL) {
 		return;
@@ -637,21 +635,32 @@ static void effective_stream_values(struct vlmx_state *state,
 	}
 }
 
+static struct vlmx_row make_stream_row(
+		const struct vlmx_audio_snapshot *snapshot, size_t idx,
+		uint32_t group_id, bool grouped) {
+	struct vlmx_row row = {
+		.kind = VL_ROW_STREAM,
+		.index = snapshot->streams[idx].index,
+		.group_id = grouped ? group_id : 0,
+		.media_controls = !grouped,
+		.media_target = snapshot->streams[idx].media_target,
+		.volume = snapshot->streams[idx].volume,
+		.mute = snapshot->streams[idx].mute,
+		.held = snapshot->streams[idx].held,
+	};
+	stream_row_label(snapshot->streams, snapshot->stream_count, idx,
+		row.label, sizeof(row.label));
+	if (grouped) {
+		strip_app_prefix(row.label);
+	}
+	return row;
+}
+
 static void append_flat_stream_rows(struct vlmx_state *state,
 		const struct vlmx_audio_snapshot *snapshot,
 		struct vlmx_row **rows, size_t *count, size_t *capacity) {
 	for (size_t i = 0; i < snapshot->stream_count; i++) {
-		struct vlmx_row row = {
-			.kind = VL_ROW_STREAM,
-			.index = snapshot->streams[i].index,
-			.media_controls = true,
-			.media_target = snapshot->streams[i].media_target,
-			.volume = snapshot->streams[i].volume,
-			.mute = snapshot->streams[i].mute,
-			.held = snapshot->streams[i].held,
-		};
-		stream_row_label(snapshot->streams, snapshot->stream_count, i,
-			row.label, sizeof(row.label));
+		struct vlmx_row row = make_stream_row(snapshot, i, 0, false);
 		append_row(state, rows, count, capacity, row);
 	}
 }
@@ -751,23 +760,8 @@ static void append_stream_rows(struct vlmx_state *state,
 			if (strcmp(identity, groups[g].identity) != 0) {
 				continue;
 			}
-			struct vlmx_row row = {
-				.kind = VL_ROW_STREAM,
-				.index = snapshot->streams[i].index,
-				.group_id = grouped ? group_id : 0,
-				.media_controls = !grouped,
-				.media_target =
-					snapshot->streams[i].media_target,
-				.volume = snapshot->streams[i].volume,
-				.mute = snapshot->streams[i].mute,
-				.held = snapshot->streams[i].held,
-			};
-			stream_row_label(snapshot->streams,
-				snapshot->stream_count, i, row.label,
-				sizeof(row.label));
-			if (grouped) {
-				strip_app_prefix(row.label);
-			}
+			struct vlmx_row row = make_stream_row(snapshot, i,
+				group_id, grouped);
 			append_row(state, rows, count, capacity, row);
 		}
 	}
@@ -792,8 +786,7 @@ static bool prefer_initial_selection(struct vlmx_state *state) {
 		if (row->kind == VL_ROW_MESSAGE) {
 			continue;
 		}
-		struct vlmx_key key = {.kind = row->kind, .index = row->index,
-			.valid = true};
+		struct vlmx_key key = vlmx_row_key(row);
 		if (row->kind == VL_ROW_SINK && !sink.valid) {
 			sink = key;
 		}
@@ -808,8 +801,7 @@ static bool prefer_initial_selection(struct vlmx_state *state) {
 	bool changed = false;
 	bool hover_was_selection = !state->hovered.valid ||
 		vlmx_key_eq(state->hovered, state->selected);
-	if (state->selected.valid != chosen.valid ||
-			(chosen.valid && !vlmx_key_eq(state->selected, chosen))) {
+	if (!vlmx_key_eq(state->selected, chosen)) {
 		state->selected = chosen;
 		changed = true;
 	}
@@ -875,7 +867,7 @@ bool state_sync_rows(struct vlmx_state *state) {
 	struct vlmx_audio_stream *effective = NULL;
 	size_t effective_count = 0;
 	size_t effective_cap = snapshot.stream_count + VLMX_MAX_OVERRIDES;
-	if (effective_cap > 0) {
+	if (state->config.stream_hold_ms > 0) {
 		effective = calloc(effective_cap, sizeof(*effective));
 	}
 	if (effective != NULL) {
@@ -1059,8 +1051,7 @@ bool state_sync_rows(struct vlmx_state *state) {
 	// Drop flags on overrides that have been confirmed by the server, and
 	// remove overrides that no longer match anything.
 	for (size_t i = 0; i < new_count; i++) {
-		struct vlmx_key key = {.kind = new_rows[i].kind,
-			.index = new_rows[i].index, .valid = true};
+		struct vlmx_key key = vlmx_row_key(&new_rows[i]);
 		struct vlmx_override *ov = find_override(state, key);
 		if (ov != NULL && !ov->has_volume && !ov->has_mute) {
 			memset(ov, 0, sizeof(*ov));
@@ -1089,7 +1080,6 @@ bool state_sync_rows(struct vlmx_state *state) {
 		free(state->rows);
 		state->rows = new_rows;
 		state->row_count = new_count;
-		state->row_capacity = new_cap;
 	} else {
 		free(new_rows);
 	}
@@ -1104,22 +1094,9 @@ void state_panel_content_changed(struct vlmx_state *state) {
 	if (panel == NULL) {
 		return;
 	}
-	int natural_width = 0;
-	int natural_height = 0;
-	measure_panel(state, &natural_width, &natural_height);
-	int req_w = state->config.width > natural_width ?
-		state->config.width : natural_width;
-	int req_h = natural_height;
-	if (state->config.max_height > 0 &&
-			req_h > state->config.max_height) {
-		req_h = state->config.max_height;
-	}
-	if (req_w < 1) {
-		req_w = 1;
-	}
-	if (req_h < 1) {
-		req_h = 1;
-	}
+	int req_w = 0;
+	int req_h = 0;
+	panel_required_size(state, &req_w, &req_h);
 	if (!panel->configured || req_w != panel->requested_width ||
 			req_h != panel->requested_height) {
 		panel->requested_width = req_w;
@@ -1146,8 +1123,7 @@ bool state_media_controls_visible(const struct vlmx_state *state) {
 		if (!row->media_controls || row->held) {
 			continue;
 		}
-		struct vlmx_key key = {.kind = row->kind, .index = row->index,
-			.valid = true};
+		struct vlmx_key key = vlmx_row_key(row);
 		if (vlmx_key_eq(key, state->hovered) ||
 				vlmx_key_eq(key, state->selected)) {
 			return true;
@@ -1182,27 +1158,21 @@ static void reset_pointer_state(struct vlmx_state *state) {
 }
 
 static void select_initial_row(struct vlmx_state *state) {
+	size_t chosen = SIZE_MAX;
 	for (size_t i = 0; i < state->row_count; i++) {
-		struct vlmx_row *row = &state->rows[i];
-		if (row->kind != VL_ROW_SINK) {
-			continue;
+		enum vlmx_row_kind kind = state->rows[i].kind;
+		if (kind == VL_ROW_SINK) {
+			chosen = i;
+			break;
 		}
-		struct vlmx_key key = {.kind = row->kind, .index = row->index,
-			.valid = true};
-		state->hovered = key;
-		state->selected = key;
-		return;
+		if (chosen == SIZE_MAX && kind != VL_ROW_MESSAGE) {
+			chosen = i;
+		}
 	}
-	for (size_t i = 0; i < state->row_count; i++) {
-		struct vlmx_row *row = &state->rows[i];
-		if (row->kind == VL_ROW_MESSAGE) {
-			continue;
-		}
-		struct vlmx_key key = {.kind = row->kind, .index = row->index,
-			.valid = true};
+	if (chosen != SIZE_MAX) {
+		struct vlmx_key key = vlmx_row_key(&state->rows[chosen]);
 		state->hovered = key;
 		state->selected = key;
-		return;
 	}
 }
 
@@ -1272,6 +1242,37 @@ static struct vlmx_row *row_by_index(struct vlmx_state *state, size_t idx) {
 	return &state->rows[idx];
 }
 
+static void finish_row_change(struct vlmx_state *state) {
+	state_sync_rows(state);
+	state_panel_content_changed(state);
+}
+
+static bool update_group_row(struct vlmx_state *state,
+		struct vlmx_row *row, bool change_mute, int volume, bool mute) {
+	if (row->kind != VL_ROW_STREAM_GROUP) {
+		return false;
+	}
+	for (size_t i = 0; i < state->row_count; i++) {
+		struct vlmx_row *child = &state->rows[i];
+		if (child->kind != VL_ROW_STREAM ||
+				child->group_id != row->group_id) {
+			continue;
+		}
+		struct vlmx_key key = vlmx_row_key(child);
+		if (change_mute) {
+			override_set_mute(state, key, mute);
+			audio_set_mute(state->audio, child->kind, child->index,
+				mute);
+		} else {
+			override_set_volume(state, key, volume);
+			audio_set_volume(state->audio, child->kind, child->index,
+				volume);
+		}
+	}
+	finish_row_change(state);
+	return true;
+}
+
 void state_set_row_volume(struct vlmx_state *state, size_t row_idx,
 		int volume) {
 	struct vlmx_row *row = row_by_index(state, row_idx);
@@ -1280,29 +1281,13 @@ void state_set_row_volume(struct vlmx_state *state, size_t row_idx,
 	}
 	volume = clamp_int(volume, 0,
 		config_max_volume_for_kind(&state->config, row->kind));
-	if (row->kind == VL_ROW_STREAM_GROUP) {
-		for (size_t i = 0; i < state->row_count; i++) {
-			struct vlmx_row *child = &state->rows[i];
-			if (child->kind != VL_ROW_STREAM ||
-					child->group_id != row->group_id) {
-				continue;
-			}
-			struct vlmx_key child_key = {.kind = child->kind,
-				.index = child->index, .valid = true};
-			override_set_volume(state, child_key, volume);
-			audio_set_volume(state->audio, child->kind,
-				child->index, volume);
-		}
-		state_sync_rows(state);
-		state_panel_content_changed(state);
+	if (update_group_row(state, row, false, volume, false)) {
 		return;
 	}
-	struct vlmx_key key = {.kind = row->kind, .index = row->index,
-		.valid = true};
+	struct vlmx_key key = vlmx_row_key(row);
 	override_set_volume(state, key, volume);
 	audio_set_volume(state->audio, row->kind, row->index, volume);
-	state_sync_rows(state);
-	state_panel_content_changed(state);
+	finish_row_change(state);
 }
 
 void state_adjust_row_volume(struct vlmx_state *state, size_t row_idx,
@@ -1320,37 +1305,23 @@ void state_toggle_row_mute(struct vlmx_state *state, size_t row_idx) {
 		return;
 	}
 	bool mute = !row->mute;
-	if (row->kind == VL_ROW_STREAM_GROUP) {
-		for (size_t i = 0; i < state->row_count; i++) {
-			struct vlmx_row *child = &state->rows[i];
-			if (child->kind != VL_ROW_STREAM ||
-					child->group_id != row->group_id) {
-				continue;
-			}
-			struct vlmx_key child_key = {.kind = child->kind,
-				.index = child->index, .valid = true};
-			override_set_mute(state, child_key, mute);
-			audio_set_mute(state->audio, child->kind,
-				child->index, mute);
-		}
-		state_sync_rows(state);
-		state_panel_content_changed(state);
+	if (update_group_row(state, row, true, 0, mute)) {
 		return;
 	}
-	struct vlmx_key key = {.kind = row->kind, .index = row->index,
-		.valid = true};
+	struct vlmx_key key = vlmx_row_key(row);
 	override_set_mute(state, key, mute);
 	audio_set_mute(state->audio, row->kind, row->index, mute);
-	state_sync_rows(state);
-	state_panel_content_changed(state);
+	finish_row_change(state);
 }
 
-static void ensure_panel_layout(struct vlmx_state *state) {
-	struct vlmx_surface *panel = state->panel;
-	if (panel == NULL || !panel->configured) {
-		return;
+static ssize_t row_index_for_key(const struct vlmx_state *state,
+		struct vlmx_key key) {
+	for (size_t i = 0; i < state->row_count; i++) {
+		if (vlmx_key_eq(vlmx_row_key(&state->rows[i]), key)) {
+			return (ssize_t)i;
+		}
 	}
-	layout_rows(state, state->scratch_pango, panel->width, panel->height);
+	return -1;
 }
 
 static void ensure_selected_visible(struct vlmx_state *state) {
@@ -1359,26 +1330,22 @@ static void ensure_selected_visible(struct vlmx_state *state) {
 		return;
 	}
 	ensure_panel_layout(state);
-	for (size_t i = 0; i < state->row_count; i++) {
-		struct vlmx_row *row = &state->rows[i];
-		struct vlmx_key key = {.kind = row->kind, .index = row->index,
-			.valid = true};
-		if (!vlmx_key_eq(key, state->selected)) {
-			continue;
-		}
-		int offset = state->scroll_offset;
-		int view = state->layout.inner_h;
-		if (row->y < offset) {
-			offset = row->y;
-		} else if (row->y + row->height > offset + view) {
-			offset = row->y + row->height - view;
-		}
-		offset = clamp_int(offset, 0, state->layout.scroll_max);
-		if (offset != state->scroll_offset) {
-			state->scroll_offset = offset;
-			surface_mark_dirty(panel);
-		}
+	ssize_t idx = row_index_for_key(state, state->selected);
+	if (idx < 0) {
 		return;
+	}
+	struct vlmx_row *row = &state->rows[idx];
+	int offset = state->scroll_offset;
+	int view = state->layout.inner_h;
+	if (row->y < offset) {
+		offset = row->y;
+	} else if (row->y + row->height > offset + view) {
+		offset = row->y + row->height - view;
+	}
+	offset = clamp_int(offset, 0, state->layout.scroll_max);
+	if (offset != state->scroll_offset) {
+		state->scroll_offset = offset;
+		surface_mark_dirty(panel);
 	}
 }
 
@@ -1387,18 +1354,7 @@ static bool row_is_interactive(const struct vlmx_row *row) {
 }
 
 void state_select_step(struct vlmx_state *state, int dir) {
-	if (state->row_count == 0) {
-		return;
-	}
-	ssize_t current = -1;
-	for (size_t i = 0; i < state->row_count; i++) {
-		struct vlmx_key key = {.kind = state->rows[i].kind,
-			.index = state->rows[i].index, .valid = true};
-		if (vlmx_key_eq(key, state->selected)) {
-			current = (ssize_t)i;
-			break;
-		}
-	}
+	ssize_t current = row_index_for_key(state, state->selected);
 	ssize_t next = -1;
 	if (current < 0) {
 		if (dir >= 0) {
@@ -1429,31 +1385,16 @@ void state_select_step(struct vlmx_state *state, int dir) {
 	if (next < 0) {
 		return;
 	}
-	state->selected = (struct vlmx_key){
-		.kind = state->rows[next].kind,
-		.index = state->rows[next].index,
-		.valid = true,
-	};
+	state->selected = vlmx_row_key(&state->rows[next]);
 	ensure_selected_visible(state);
 	state_mark_panel_dirty(state);
 }
 
-static ssize_t selected_row_index(struct vlmx_state *state) {
-	for (size_t i = 0; i < state->row_count; i++) {
-		struct vlmx_key key = {.kind = state->rows[i].kind,
-			.index = state->rows[i].index, .valid = true};
-		if (vlmx_key_eq(key, state->selected)) {
-			return (ssize_t)i;
-		}
-	}
-	return -1;
-}
-
 void state_adjust_selected(struct vlmx_state *state, int dir, bool fine) {
-	ssize_t idx = selected_row_index(state);
+	ssize_t idx = row_index_for_key(state, state->selected);
 	if (idx < 0) {
 		state_select_step(state, dir);
-		idx = selected_row_index(state);
+		idx = row_index_for_key(state, state->selected);
 	}
 	if (idx < 0) {
 		return;
@@ -1464,7 +1405,7 @@ void state_adjust_selected(struct vlmx_state *state, int dir, bool fine) {
 }
 
 void state_toggle_selected_mute(struct vlmx_state *state) {
-	ssize_t idx = selected_row_index(state);
+	ssize_t idx = row_index_for_key(state, state->selected);
 	if (idx < 0) {
 		return;
 	}
@@ -1487,27 +1428,22 @@ void state_media_command(struct vlmx_state *state, struct vlmx_key row_key,
 	default:
 		return;
 	}
-	for (size_t i = 0; i < state->row_count; i++) {
-		struct vlmx_row *row = &state->rows[i];
-		struct vlmx_key key = {.kind = row->kind, .index = row->index,
-			.valid = true};
-		if (vlmx_key_eq(key, row_key)) {
-			media_target_command(state->media, &row->media_target,
-				command);
-			return;
-		}
+	ssize_t idx = row_index_for_key(state, row_key);
+	if (idx < 0) {
+		return;
 	}
+	media_target_command(state->media, &state->rows[idx].media_target,
+		command);
 }
 
 static void media_selected(struct vlmx_state *state,
 		enum vlmx_media_button button) {
-	ssize_t idx = selected_row_index(state);
+	ssize_t idx = row_index_for_key(state, state->selected);
 	if (idx < 0 || !state->rows[idx].media_controls) {
 		return;
 	}
 	struct vlmx_row *row = &state->rows[idx];
-	struct vlmx_key key = {.kind = row->kind, .index = row->index,
-		.valid = true};
+	struct vlmx_key key = vlmx_row_key(row);
 	state_media_command(state, key, button);
 }
 

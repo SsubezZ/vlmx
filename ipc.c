@@ -1,5 +1,4 @@
 #include <errno.h>
-#include <fcntl.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -142,14 +141,13 @@ static const char *trim_in_place(char *s) {
 	return s;
 }
 
-static void handle_client(struct vlmx_state *state, int client_fd) {
-	struct timeval timeout = {.tv_sec = 0, .tv_usec = 200000};
-	setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout,
-		sizeof(timeout));
-	char buffer[512];
+static size_t read_line(int fd, char *buffer, size_t size) {
 	size_t used = 0;
-	while (used < sizeof(buffer) - 1) {
-		ssize_t r = read(client_fd, buffer + used, sizeof(buffer) - 1 - used);
+	if (size == 0) {
+		return 0;
+	}
+	while (used < size - 1) {
+		ssize_t r = read(fd, buffer + used, size - 1 - used);
 		if (r > 0) {
 			used += (size_t)r;
 			if (memchr(buffer, '\n', used) != NULL) {
@@ -162,6 +160,15 @@ static void handle_client(struct vlmx_state *state, int client_fd) {
 		}
 	}
 	buffer[used] = '\0';
+	return used;
+}
+
+static void handle_client(struct vlmx_state *state, int client_fd) {
+	struct timeval timeout = {.tv_sec = 0, .tv_usec = 200000};
+	setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout,
+		sizeof(timeout));
+	char buffer[512];
+	read_line(client_fd, buffer, sizeof(buffer));
 	char *newline = strchr(buffer, '\n');
 	if (newline != NULL) {
 		*newline = '\0';
@@ -234,25 +241,11 @@ int ipc_client_command(const char *command, char *reply, size_t reply_size) {
 	free(line);
 
 	char buffer[512];
-	size_t used = 0;
-	while (used < sizeof(buffer) - 1) {
-		ssize_t r = read(fd, buffer + used, sizeof(buffer) - 1 - used);
-		if (r > 0) {
-			used += (size_t)r;
-			if (memchr(buffer, '\n', used) != NULL) {
-				break;
-			}
-		} else if (r < 0 && errno == EINTR) {
-			continue;
-		} else {
-			break;
-		}
-	}
+	size_t used = read_line(fd, buffer, sizeof(buffer));
 	close(fd);
 	if (used == 0) {
 		return -1;
 	}
-	buffer[used] = '\0';
 	const char *text = trim_in_place(buffer);
 	if (reply != NULL && reply_size > 0) {
 		snprintf(reply, reply_size, "%s", text);

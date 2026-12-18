@@ -1,5 +1,3 @@
-#include <assert.h>
-#include <errno.h>
 #include <linux/input-event-codes.h>
 #include <math.h>
 #include <stdio.h>
@@ -9,20 +7,32 @@
 
 #include "vlmx.h"
 
-static void pointer_handle_frame(void *data, struct wl_pointer *wl_pointer) {
-}
+#define RELEASE_PROXY(proxy, iface, since) do { \
+	if (iface##_get_version(proxy) >= (since)) { \
+		iface##_release(proxy); \
+	} else { \
+		iface##_destroy(proxy); \
+	} \
+} while (0)
+
+#define DESTROY_CLEAR(ptr, destroy) do { \
+	if ((ptr) != NULL) { \
+		destroy(ptr); \
+		(ptr) = NULL; \
+	} \
+} while (0)
+
+static void pointer_handle_frame(void *data,
+		struct wl_pointer *wl_pointer) {}
 
 static void pointer_handle_axis_source(void *data,
-		struct wl_pointer *wl_pointer, uint32_t axis_source) {
-}
+		struct wl_pointer *wl_pointer, uint32_t axis_source) {}
 
-static void pointer_handle_axis_stop(void *data, struct wl_pointer *wl_pointer,
-		uint32_t time, uint32_t axis) {
-}
+static void pointer_handle_axis_stop(void *data,
+		struct wl_pointer *wl_pointer, uint32_t time, uint32_t axis) {}
 
 static void pointer_handle_axis_discrete(void *data,
-		struct wl_pointer *wl_pointer, uint32_t axis, int32_t discrete) {
-}
+		struct wl_pointer *wl_pointer, uint32_t axis, int32_t discrete) {}
 
 static void keyboard_handle_keymap(void *data, struct wl_keyboard *wl_keyboard,
 		uint32_t format, int32_t fd, uint32_t size) {
@@ -32,8 +42,7 @@ static void keyboard_handle_keymap(void *data, struct wl_keyboard *wl_keyboard,
 }
 
 static void keyboard_handle_enter(void *data, struct wl_keyboard *wl_keyboard,
-		uint32_t serial, struct wl_surface *surface, struct wl_array *keys) {
-}
+		uint32_t serial, struct wl_surface *surface, struct wl_array *keys) {}
 
 static void keyboard_handle_leave(void *data, struct wl_keyboard *wl_keyboard,
 		uint32_t serial, struct wl_surface *surface) {
@@ -47,7 +56,7 @@ static void keyboard_handle_repeat_info(void *data,
 	state_set_repeat_info(seat->state, rate, delay);
 }
 
-static int surface_scale(struct vlmx_surface *surface) {
+int surface_scale(struct vlmx_surface *surface) {
 	if (surface->surface_output != NULL &&
 			surface->surface_output->scale > 0) {
 		return surface->surface_output->scale;
@@ -64,19 +73,37 @@ static int surface_scale(struct vlmx_surface *surface) {
 static void output_handle_geometry(void *data, struct wl_output *wl_output,
 		int32_t x, int32_t y, int32_t phy_width, int32_t phy_height,
 		int32_t subpixel, const char *make, const char *model,
-		int32_t transform) {
-}
+		int32_t transform) {}
 
 static void output_handle_mode(void *data, struct wl_output *wl_output,
-		uint32_t flags, int32_t width, int32_t height, int32_t refresh) {
-	struct vlmx_output *output = data;
-	if (flags & WL_OUTPUT_MODE_CURRENT) {
-		output->width = width;
-		output->height = height;
-	}
+		uint32_t flags, int32_t width, int32_t height,
+		int32_t refresh) {}
+
+static void output_handle_done(void *data,
+		struct wl_output *wl_output) {}
+
+static bool surface_uses_output(const struct vlmx_surface *surface,
+		const struct vlmx_output *output) {
+	return surface != NULL &&
+		(surface->surface_output == output ||
+		 surface->layer_output == output);
 }
 
-static void output_handle_done(void *data, struct wl_output *wl_output) {
+static void detach_output(struct vlmx_state *state,
+		const struct vlmx_output *output) {
+	struct vlmx_surface *surfaces[] = {state->panel, state->backdrop};
+	for (size_t i = 0; i < sizeof(surfaces) / sizeof(surfaces[0]); i++) {
+		struct vlmx_surface *surface = surfaces[i];
+		if (surface == NULL) {
+			continue;
+		}
+		if (surface->surface_output == output) {
+			surface->surface_output = NULL;
+		}
+		if (surface->layer_output == output) {
+			surface->layer_output = NULL;
+		}
+	}
 }
 
 static void output_handle_scale(void *data, struct wl_output *wl_output,
@@ -84,14 +111,10 @@ static void output_handle_scale(void *data, struct wl_output *wl_output,
 	struct vlmx_output *output = data;
 	output->scale = factor;
 	struct vlmx_state *state = output->state;
-	if (state->panel != NULL &&
-			(state->panel->surface_output == output ||
-			 state->panel->layer_output == output)) {
+	if (surface_uses_output(state->panel, output)) {
 		surface_mark_dirty(state->panel);
 	}
-	if (state->backdrop != NULL &&
-			(state->backdrop->surface_output == output ||
-			 state->backdrop->layer_output == output)) {
+	if (surface_uses_output(state->backdrop, output)) {
 		surface_mark_dirty(state->backdrop);
 	}
 }
@@ -104,8 +127,7 @@ static void output_handle_name(void *data, struct wl_output *wl_output,
 }
 
 static void output_handle_description(void *data,
-		struct wl_output *wl_output, const char *description) {
-}
+		struct wl_output *wl_output, const char *description) {}
 
 static const struct wl_output_listener output_listener = {
 	.geometry = output_handle_geometry,
@@ -134,29 +156,10 @@ static void create_output(struct vlmx_state *state,
 
 static void destroy_output(struct vlmx_output *output) {
 	struct vlmx_state *state = output->state;
-	if (state->panel != NULL) {
-		if (state->panel->surface_output == output) {
-			state->panel->surface_output = NULL;
-		}
-		if (state->panel->layer_output == output) {
-			state->panel->layer_output = NULL;
-		}
-	}
-	if (state->backdrop != NULL) {
-		if (state->backdrop->surface_output == output) {
-			state->backdrop->surface_output = NULL;
-		}
-		if (state->backdrop->layer_output == output) {
-			state->backdrop->layer_output = NULL;
-		}
-	}
+	detach_output(state, output);
 	wl_list_remove(&output->link);
-	if (wl_output_get_version(output->wl_output) >=
-			WL_OUTPUT_RELEASE_SINCE_VERSION) {
-		wl_output_release(output->wl_output);
-	} else {
-		wl_output_destroy(output->wl_output);
-	}
+	RELEASE_PROXY(output->wl_output, wl_output,
+		WL_OUTPUT_RELEASE_SINCE_VERSION);
 	free(output->name);
 	free(output);
 }
@@ -339,60 +342,52 @@ void surface_destroy(struct vlmx_surface *surface) {
 			seat->pointer.cursor_set = false;
 		}
 	}
-	if (surface->frame_callback != NULL) {
-		wl_callback_destroy(surface->frame_callback);
-		surface->frame_callback = NULL;
-	}
-	if (surface->viewport != NULL) {
-		wp_viewport_destroy(surface->viewport);
-		surface->viewport = NULL;
-	}
-	if (surface->layer_surface != NULL) {
-		zwlr_layer_surface_v1_destroy(surface->layer_surface);
-		surface->layer_surface = NULL;
-	}
-	if (surface->wl_surface != NULL) {
-		wl_surface_destroy(surface->wl_surface);
-		surface->wl_surface = NULL;
-	}
+	DESTROY_CLEAR(surface->frame_callback, wl_callback_destroy);
+	DESTROY_CLEAR(surface->viewport, wp_viewport_destroy);
+	DESTROY_CLEAR(surface->layer_surface, zwlr_layer_surface_v1_destroy);
+	DESTROY_CLEAR(surface->wl_surface, wl_surface_destroy);
 	vlmx_finish_buffer(&surface->buffers[0]);
 	vlmx_finish_buffer(&surface->buffers[1]);
 	free(surface);
 }
 
-void surface_create_panel(struct vlmx_state *state) {
+static struct vlmx_surface *create_surface(struct vlmx_state *state,
+		enum vlmx_surface_kind kind, const char *role) {
 	struct vlmx_surface *surface = calloc(1, sizeof(*surface));
 	if (surface == NULL) {
 		fprintf(stderr, "vlmx: allocation failed\n");
-		return;
+		return NULL;
 	}
 	surface->state = state;
-	surface->kind = VL_SURFACE_PANEL;
-
-	int natural_w = 0, natural_h = 0;
-	measure_panel(state, &natural_w, &natural_h);
-	int req_w = state->config.width > natural_w ?
-		state->config.width : natural_w;
-	int req_h = natural_h;
-	if (state->config.max_height > 0 &&
-			req_h > state->config.max_height) {
-		req_h = state->config.max_height;
-	}
-	if (req_w < 1) req_w = 1;
-	if (req_h < 1) req_h = 1;
-	surface->requested_width = req_w;
-	surface->requested_height = req_h;
+	surface->kind = kind;
 	surface->layer_output = wayland_configured_output(state);
-
 	surface->wl_surface = wl_compositor_create_surface(state->compositor);
 	wl_surface_add_listener(surface->wl_surface, &surface_listener, surface);
+	if (kind == VL_SURFACE_BACKDROP && state->viewporter != NULL) {
+		surface->viewport = wp_viewporter_get_viewport(
+			state->viewporter, surface->wl_surface);
+	}
 	surface->layer_surface = zwlr_layer_shell_v1_get_layer_surface(
 		state->layer_shell, surface->wl_surface,
 		surface->layer_output != NULL ?
 			surface->layer_output->wl_output : NULL,
-		state->config.layer, "vlmx");
+		state->config.layer, role);
 	zwlr_layer_surface_v1_add_listener(surface->layer_surface,
 		&layer_surface_listener, surface);
+	return surface;
+}
+
+void surface_create_panel(struct vlmx_state *state) {
+	int req_w = 0;
+	int req_h = 0;
+	panel_required_size(state, &req_w, &req_h);
+	struct vlmx_surface *surface = create_surface(state,
+		VL_SURFACE_PANEL, "vlmx");
+	if (surface == NULL) {
+		return;
+	}
+	surface->requested_width = req_w;
+	surface->requested_height = req_h;
 	zwlr_layer_surface_v1_set_size(surface->layer_surface, req_w, req_h);
 	zwlr_layer_surface_v1_set_anchor(surface->layer_surface,
 		state->config.anchor);
@@ -408,28 +403,11 @@ void surface_create_panel(struct vlmx_state *state) {
 }
 
 void surface_create_backdrop(struct vlmx_state *state) {
-	struct vlmx_surface *surface = calloc(1, sizeof(*surface));
+	struct vlmx_surface *surface = create_surface(state,
+		VL_SURFACE_BACKDROP, "vlmx-backdrop");
 	if (surface == NULL) {
-		fprintf(stderr, "vlmx: allocation failed\n");
 		return;
 	}
-	surface->state = state;
-	surface->kind = VL_SURFACE_BACKDROP;
-	surface->layer_output = wayland_configured_output(state);
-
-	surface->wl_surface = wl_compositor_create_surface(state->compositor);
-	wl_surface_add_listener(surface->wl_surface, &surface_listener, surface);
-	if (state->viewporter != NULL) {
-		surface->viewport = wp_viewporter_get_viewport(
-			state->viewporter, surface->wl_surface);
-	}
-	surface->layer_surface = zwlr_layer_shell_v1_get_layer_surface(
-		state->layer_shell, surface->wl_surface,
-		surface->layer_output != NULL ?
-			surface->layer_output->wl_output : NULL,
-		state->config.layer, "vlmx-backdrop");
-	zwlr_layer_surface_v1_add_listener(surface->layer_surface,
-		&layer_surface_listener, surface);
 	zwlr_layer_surface_v1_set_size(surface->layer_surface, 0, 0);
 	zwlr_layer_surface_v1_set_anchor(surface->layer_surface,
 		ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
@@ -472,21 +450,12 @@ static void set_cursor_shape(struct vlmx_seat *seat, uint32_t serial,
 	seat->pointer.cursor_pointer = pointer;
 }
 
-static void ensure_panel_layout(struct vlmx_state *state) {
-	if (state->panel == NULL || !state->panel->configured) {
-		return;
-	}
-	layout_rows(state, state->scratch_pango, state->panel->width,
-		state->panel->height);
-}
-
 static bool key_for_row(const struct vlmx_row *row, struct vlmx_key *key) {
 	if (row->kind == VL_ROW_MESSAGE || row->held) {
 		*key = vlmx_key_none();
 		return false;
 	}
-	*key = (struct vlmx_key){.kind = row->kind, .index = row->index,
-		.valid = true};
+	*key = vlmx_row_key(row);
 	return true;
 }
 
@@ -510,16 +479,6 @@ static bool find_row_for_key(struct vlmx_state *state, struct vlmx_key key,
 
 static bool pointer_on_bar(const struct vlmx_row *row, double x) {
 	return x >= row->bar_x && x < row->bar_x + row->bar_w;
-}
-
-static bool key_same(struct vlmx_key a, struct vlmx_key b) {
-	if (a.valid != b.valid) {
-		return false;
-	}
-	if (!a.valid) {
-		return true;
-	}
-	return a.kind == b.kind && a.index == b.index;
 }
 
 static void update_hover(struct vlmx_seat *seat, bool apply_hover) {
@@ -550,12 +509,13 @@ static void update_hover(struct vlmx_seat *seat, bool apply_hover) {
 	if (apply_hover) {
 		bool dirty = false;
 		if (new_media_button != state->media_hovered_button ||
-				!key_same(new_media_hover, state->media_hovered)) {
+				!vlmx_key_same(new_media_hover,
+					state->media_hovered)) {
 			state->media_hovered = new_media_hover;
 			state->media_hovered_button = new_media_button;
 			dirty = true;
 		}
-		if (!key_same(new_hover, state->hovered)) {
+		if (!vlmx_key_same(new_hover, state->hovered)) {
 			state->hovered = new_hover;
 			dirty = true;
 		}
@@ -879,8 +839,7 @@ static void seat_handle_capabilities(void *data, struct wl_seat *wl_seat,
 }
 
 static void seat_handle_name(void *data, struct wl_seat *wl_seat,
-		const char *name) {
-}
+		const char *name) {}
 
 static const struct wl_seat_listener seat_listener = {
 	.capabilities = seat_handle_capabilities,
@@ -903,34 +862,22 @@ static void release_pointer(struct wl_pointer *pointer) {
 	if (pointer == NULL) {
 		return;
 	}
-	if (wl_pointer_get_version(pointer) >= WL_POINTER_RELEASE_SINCE_VERSION) {
-		wl_pointer_release(pointer);
-	} else {
-		wl_pointer_destroy(pointer);
-	}
+	RELEASE_PROXY(pointer, wl_pointer, WL_POINTER_RELEASE_SINCE_VERSION);
 }
 
 static void release_keyboard(struct wl_keyboard *keyboard) {
 	if (keyboard == NULL) {
 		return;
 	}
-	if (wl_keyboard_get_version(keyboard) >=
-			WL_KEYBOARD_RELEASE_SINCE_VERSION) {
-		wl_keyboard_release(keyboard);
-	} else {
-		wl_keyboard_destroy(keyboard);
-	}
+	RELEASE_PROXY(keyboard, wl_keyboard,
+		WL_KEYBOARD_RELEASE_SINCE_VERSION);
 }
 
 static void destroy_seat(struct vlmx_seat *seat) {
 	wl_list_remove(&seat->link);
 	release_pointer(seat->pointer.wl_pointer);
 	release_keyboard(seat->keyboard.wl_keyboard);
-	if (wl_seat_get_version(seat->wl_seat) >= WL_SEAT_RELEASE_SINCE_VERSION) {
-		wl_seat_release(seat->wl_seat);
-	} else {
-		wl_seat_destroy(seat->wl_seat);
-	}
+	RELEASE_PROXY(seat->wl_seat, wl_seat, WL_SEAT_RELEASE_SINCE_VERSION);
 	free(seat);
 }
 
@@ -1034,30 +981,13 @@ void wayland_finish(struct vlmx_state *state) {
 	wl_list_for_each_safe(output, output_tmp, &state->outputs, link) {
 		destroy_output(output);
 	}
-	if (state->viewporter != NULL) {
-		wp_viewporter_destroy(state->viewporter);
-		state->viewporter = NULL;
-	}
-	if (state->cursor_shape_manager != NULL) {
-		wp_cursor_shape_manager_v1_destroy(state->cursor_shape_manager);
-		state->cursor_shape_manager = NULL;
-	}
-	if (state->layer_shell != NULL) {
-		zwlr_layer_shell_v1_destroy(state->layer_shell);
-		state->layer_shell = NULL;
-	}
-	if (state->compositor != NULL) {
-		wl_compositor_destroy(state->compositor);
-		state->compositor = NULL;
-	}
-	if (state->shm != NULL) {
-		wl_shm_destroy(state->shm);
-		state->shm = NULL;
-	}
-	if (state->registry != NULL) {
-		wl_registry_destroy(state->registry);
-		state->registry = NULL;
-	}
+	DESTROY_CLEAR(state->viewporter, wp_viewporter_destroy);
+	DESTROY_CLEAR(state->cursor_shape_manager,
+		wp_cursor_shape_manager_v1_destroy);
+	DESTROY_CLEAR(state->layer_shell, zwlr_layer_shell_v1_destroy);
+	DESTROY_CLEAR(state->compositor, wl_compositor_destroy);
+	DESTROY_CLEAR(state->shm, wl_shm_destroy);
+	DESTROY_CLEAR(state->registry, wl_registry_destroy);
 	wl_display_disconnect(state->display);
 	state->display = NULL;
 }
