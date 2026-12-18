@@ -12,6 +12,7 @@
 
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "cursor-shape-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
 
 #define VLMX_MAX_OVERRIDES 64
 #define VLMX_OVERRIDE_TTL_MS 600
@@ -37,6 +38,7 @@ struct vlmx_surface {
 
 	struct wl_surface *wl_surface;
 	struct zwlr_layer_surface_v1 *layer_surface;
+	struct wp_viewport *viewport;
 	struct wl_callback *frame_callback;
 
 	struct vlmx_pool_buffer buffers[2];
@@ -168,6 +170,7 @@ struct vlmx_state {
 	struct wl_compositor *compositor;
 	struct wl_shm *shm;
 	struct zwlr_layer_shell_v1 *layer_shell;
+	struct wp_viewporter *viewporter;
 	struct wp_cursor_shape_manager_v1 *cursor_shape_manager;
 	struct wl_list outputs;
 	struct wl_list seats;
