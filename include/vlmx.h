@@ -90,6 +90,7 @@ struct vlmx_row {
 	enum vlmx_row_kind kind;
 	uint32_t index;
 	uint32_t group_id;
+	uint32_t container_id;
 	size_t child_count;
 	bool media_controls;
 	char label[VL_MAX_LABEL];

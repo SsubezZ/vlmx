@@ -298,8 +298,16 @@ Command-line overrides are applied after the file and remain active when
 	adjustable. Only the parent row shows media controls. Group members
 	share one outer border, and child labels are indented inside the
 	configured label width. When an application has a single stream, that
-	row acts as its own parent. Set to 0 to keep every stream as a
-	separate row.
+	row acts as its own parent.
+
+	Also draw the default sink row together with its playback stream rows,
+	and the default source row together with its recording stream rows,
+	each inside one shared outer border. Device rows keep controlling
+	their own device volume, and stream rows remain individually
+	adjustable; application groups keep their own inner grouping inside
+	the sink border. Device groups are only drawn when the device and at
+	least one of its streams are shown. Set to 0 to keep every stream as a
+	separate row and draw each device and stream with its own border.
 
 	Default: 1
 
