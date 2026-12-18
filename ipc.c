@@ -187,9 +187,6 @@ void ipc_handle_readable(struct vlmx_state *state) {
 			if (errno == EINTR) {
 				continue;
 			}
-			if (errno == EAGAIN || errno == EWOULDBLOCK) {
-				break;
-			}
 			break;
 		}
 		handle_client(state, client_fd);

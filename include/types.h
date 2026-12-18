@@ -1,6 +1,7 @@
 #ifndef VLMX_TYPES_H
 #define VLMX_TYPES_H
 
+#include <ctype.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -77,6 +78,32 @@ struct vlmx_media_target {
 	char media_name[VL_MAX_NAME];
 };
 
+static inline void vlmx_normalize_identity(const char *input, char *out,
+		size_t out_size) {
+	if (out_size == 0) {
+		return;
+	}
+	size_t j = 0;
+	for (const unsigned char *c = (const unsigned char *)input;
+			c != NULL && *c != '\0' && j + 1 < out_size; c++) {
+		if (isalnum(*c)) {
+			out[j++] = (char)tolower(*c);
+		}
+	}
+	out[j] = '\0';
+}
+
+static inline bool vlmx_media_target_has_identity(
+		const struct vlmx_media_target *target) {
+	if (target == NULL) {
+		return false;
+	}
+	return target->app_name[0] != '\0' ||
+		target->app_binary[0] != '\0' ||
+		target->app_id[0] != '\0' ||
+		target->media_name[0] != '\0';
+}
+
 struct vlmx_audio_stream {
 	uint32_t index;
 	char label[VL_MAX_LABEL];
@@ -85,6 +112,7 @@ struct vlmx_audio_stream {
 	int volume;
 	bool mute;
 	bool held; // Placeholder kept while a stream is temporarily gone
+	bool corked; // Paused stream; keep its last real label
 };
 
 struct vlmx_audio_snapshot {

@@ -131,10 +131,10 @@ struct vlmx_pool_buffer *vlmx_get_next_buffer(struct wl_shm *shm,
 		uint32_t height) {
 	struct vlmx_pool_buffer *buffer = NULL;
 	for (size_t i = 0; i < 2; ++i) {
-		if (pool[i].busy) {
-			continue;
+		if (!pool[i].busy) {
+			buffer = &pool[i];
+			break;
 		}
-		buffer = &pool[i];
 	}
 	if (!buffer) {
 		return NULL;
