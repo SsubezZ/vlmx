@@ -380,6 +380,7 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 		row->label_prefix_w = 0;
 		row->label_suffix_w = 0;
 		row->label_indent = 0;
+		row->label_avail_w = layout.label_col_w;
 		int indent_levels = 0;
 		if (row->container_id != 0 && row->kind != VL_ROW_SINK &&
 				row->kind != VL_ROW_SOURCE) {
@@ -418,8 +419,13 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 			double button = layout.line_h;
 			double controls_w = VL_MEDIA_BUTTON_COUNT * button +
 				(VL_MEDIA_BUTTON_COUNT - 1) * gap;
-			if (controls_w > content_w) {
-				button = (content_w -
+			double max_controls = content_w -
+				layout.percent_col_w - config->column_spacing;
+			if (max_controls < 0) {
+				max_controls = 0;
+			}
+			if (controls_w > max_controls) {
+				button = (max_controls -
 					(VL_MEDIA_BUTTON_COUNT - 1) * gap) /
 					VL_MEDIA_BUTTON_COUNT;
 				if (button < 0) {
@@ -443,6 +449,14 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 					layout.percent_col_w;
 				if (row->percent_x < content_x) {
 					row->percent_x = content_x;
+				}
+				double max_label = row->percent_x -
+					config->column_spacing - content_x;
+				if (max_label < 0) {
+					max_label = 0;
+				}
+				if (row->label_avail_w > max_label) {
+					row->label_avail_w = max_label;
 				}
 				double max_bar = row->percent_x -
 					config->column_spacing - bar_x;
@@ -808,7 +822,7 @@ void render_panel(struct vlmx_surface *surface) {
 			}
 			bool prefix_mode = false;
 			int max_offset = 0;
-			double label_avail = layout->label_col_w -
+			double label_avail = row->label_avail_w -
 				row->label_indent;
 			if (label_avail < 0) {
 				label_avail = 0;
@@ -932,7 +946,7 @@ void render_panel(struct vlmx_surface *surface) {
 		}
 		bool reveal = i == scroll_idx;
 		double label_x = content_x + row->label_indent;
-		double label_w = layout->label_col_w - row->label_indent;
+		double label_w = row->label_avail_w - row->label_indent;
 		if (label_w < 0) {
 			label_w = 0;
 		}

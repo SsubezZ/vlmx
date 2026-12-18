@@ -107,6 +107,7 @@ struct vlmx_row {
 	int label_prefix_w;
 	int label_suffix_w;
 	int label_indent;
+	double label_avail_w;
 	double bar_x;
 	double bar_w;
 	double percent_x;
