@@ -1,4 +1,3 @@
-#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -108,8 +107,7 @@ static bool key_belongs_to_drag(struct vlmx_state *state,
 	return false;
 }
 
-static void prune_overrides(struct vlmx_state *state, uint64_t now,
-		bool *removed_out) {
+static bool prune_overrides(struct vlmx_state *state, uint64_t now) {
 	bool removed = false;
 	for (size_t i = 0; i < VLMX_MAX_OVERRIDES; i++) {
 		struct vlmx_override *ov = &state->overrides[i];
@@ -130,9 +128,7 @@ static void prune_overrides(struct vlmx_state *state, uint64_t now,
 			removed = true;
 		}
 	}
-	if (removed_out != NULL) {
-		*removed_out = removed;
-	}
+	return removed;
 }
 
 static struct vlmx_override *find_override(struct vlmx_state *state,
@@ -175,8 +171,7 @@ static struct vlmx_override *get_override(struct vlmx_state *state,
 static void override_set_volume(struct vlmx_state *state, struct vlmx_key key,
 		int volume) {
 	uint64_t now = vlmx_now_ms();
-	bool removed = false;
-	prune_overrides(state, now, &removed);
+	prune_overrides(state, now);
 	struct vlmx_override *ov = get_override(state, key, now);
 	ov->has_volume = true;
 	ov->volume = volume;
@@ -186,8 +181,7 @@ static void override_set_volume(struct vlmx_state *state, struct vlmx_key key,
 static void override_set_mute(struct vlmx_state *state, struct vlmx_key key,
 		bool mute) {
 	uint64_t now = vlmx_now_ms();
-	bool removed = false;
-	prune_overrides(state, now, &removed);
+	prune_overrides(state, now);
 	struct vlmx_override *ov = get_override(state, key, now);
 	ov->has_mute = true;
 	ov->mute = mute;
@@ -266,8 +260,8 @@ static bool rows_equal(const struct vlmx_row *a, size_t a_count,
 	return true;
 }
 
-static bool key_exists(const struct vlmx_state *state,
-		const struct vlmx_row *rows, size_t count, struct vlmx_key key) {
+static bool key_exists(const struct vlmx_row *rows, size_t count,
+		struct vlmx_key key) {
 	if (!key.valid) {
 		return false;
 	}
@@ -279,8 +273,23 @@ static bool key_exists(const struct vlmx_state *state,
 	return false;
 }
 
+static void copy_label(char *out, size_t out_size, const char *src) {
+	if (out_size == 0) {
+		return;
+	}
+	size_t len = strlen(src);
+	if (len >= out_size) {
+		len = out_size - 1;
+	}
+	memcpy(out, src, len);
+	out[len] = '\0';
+}
+
 static void stream_row_label(const struct vlmx_audio_stream *streams,
 		size_t count, size_t idx, char *out, size_t out_size) {
+	if (out_size == 0) {
+		return;
+	}
 	const char *base = streams[idx].label;
 	size_t total = 0;
 	size_t ordinal = 0;
@@ -292,26 +301,28 @@ static void stream_row_label(const struct vlmx_audio_stream *streams,
 			}
 		}
 	}
-	if (total > 1) {
-		snprintf(out, out_size, "%s (%zu)", base, ordinal);
-	} else {
-		snprintf(out, out_size, "%s", base);
-	}
-}
-
-static void normalize_identity(const char *input, char *out,
-		size_t out_size) {
-	if (out_size == 0) {
+	if (total <= 1) {
+		copy_label(out, out_size, base);
 		return;
 	}
-	size_t j = 0;
-	for (const unsigned char *c = (const unsigned char *)input;
-			c != NULL && *c != '\0' && j + 1 < out_size; c++) {
-		if (isalnum(*c)) {
-			out[j++] = (char)tolower(*c);
-		}
+	char suffix[32];
+	int suffix_len = snprintf(suffix, sizeof(suffix), " (%zu)", ordinal);
+	if (suffix_len < 0) {
+		copy_label(out, out_size, base);
+		return;
 	}
-	out[j] = '\0';
+	size_t suffix_size = (size_t)suffix_len;
+	if (suffix_size >= out_size) {
+		suffix_size = out_size - 1;
+	}
+	size_t base_len = strlen(base);
+	size_t avail = out_size - 1 - suffix_size;
+	if (base_len > avail) {
+		base_len = avail;
+	}
+	memcpy(out, base, base_len);
+	memcpy(out + base_len, suffix, suffix_size);
+	out[base_len + suffix_size] = '\0';
 }
 
 static const char *stream_app_label(const struct vlmx_audio_stream *stream) {
@@ -327,15 +338,18 @@ static const char *stream_app_label(const struct vlmx_audio_stream *stream) {
 	return "Streams";
 }
 
+// Keyed by application identity only: tab/media names change when a browser
+// recreates a stream, and a changed name must still match the held row
+// instead of briefly showing both and expanding the group.
 static void stream_identity(const struct vlmx_audio_stream *stream,
 		char *out, size_t out_size) {
 	char app[VL_MAX_NAME];
 	char binary[VL_MAX_NAME];
 	char id[VL_MAX_NAME];
-	normalize_identity(stream->media_target.app_name, app, sizeof(app));
-	normalize_identity(stream->media_target.app_binary, binary,
+	vlmx_normalize_identity(stream->media_target.app_name, app, sizeof(app));
+	vlmx_normalize_identity(stream->media_target.app_binary, binary,
 		sizeof(binary));
-	normalize_identity(stream->media_target.app_id, id, sizeof(id));
+	vlmx_normalize_identity(stream->media_target.app_id, id, sizeof(id));
 	if (app[0] == '\0' && binary[0] == '\0' && id[0] == '\0') {
 		const char sep[] = " \xE2\x80\x94 ";
 		const char *pos = strstr(stream->label, sep);
@@ -347,7 +361,7 @@ static void stream_identity(const struct vlmx_audio_stream *stream,
 			}
 			memcpy(prefix, stream->label, len);
 			prefix[len] = '\0';
-			normalize_identity(prefix, app, sizeof(app));
+			vlmx_normalize_identity(prefix, app, sizeof(app));
 		}
 	}
 	if (app[0] == '\0' && binary[0] == '\0' && id[0] == '\0') {
@@ -395,12 +409,105 @@ static void strip_app_prefix(char *label) {
 	memmove(label, rest, strlen(rest) + 1);
 }
 
-static void stream_hold_key(const struct vlmx_audio_stream *stream,
-		char *out, size_t out_size) {
-	// Key holds by application identity only. Tab/media names change when a
-	// browser recreates a stream, and a changed name must still match the
-	// held row instead of briefly showing both and expanding the group.
-	stream_identity(stream, out, out_size);
+// Browsers reset a stream's media name to the generic "AudioStream" or to
+// the active tab's title (duplicating a sibling) when a stream is paused or
+// recreated. Keep the last real label in those transient states so grouped
+// rows don't lose their long label (and resize the panel) across pause/resume.
+static bool stream_label_is_generic(const char *label) {
+	const char sep[] = " \xE2\x80\x94 ";
+	const char *media = strstr(label, sep);
+	media = media != NULL ? media + strlen(sep) : label;
+	return strcmp(media, "AudioStream") == 0;
+}
+
+static bool stream_index_present(const struct vlmx_audio_stream *streams,
+		size_t count, uint32_t index) {
+	for (size_t i = 0; i < count; i++) {
+		if (streams[i].index == index) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static const char *previous_stream_label(const struct vlmx_state *state,
+		const struct vlmx_audio_stream *stream, const char *key,
+		const struct vlmx_audio_stream *live, size_t live_count,
+		bool *used_held) {
+	for (size_t i = 0; i < state->last_stream_count; i++) {
+		const struct vlmx_audio_stream *last = &state->last_streams[i];
+		if (last->index != stream->index ||
+				stream_label_is_generic(last->label)) {
+			continue;
+		}
+		char last_key[VL_MAX_NAME * 3];
+		stream_identity(last, last_key, sizeof(last_key));
+		if (strcmp(last_key, key) == 0) {
+			return last->label;
+		}
+	}
+	for (int pass = 0; pass < 2; pass++) {
+		for (int i = 0; i < VLMX_MAX_OVERRIDES; i++) {
+			const struct vlmx_held_stream *held =
+				&state->held_streams[i];
+			if (!held->valid || used_held[i] ||
+					stream_label_is_generic(held->label) ||
+					strcmp(held->key, key) != 0 ||
+					(held->index != stream->index &&
+					stream_index_present(live, live_count,
+						held->index))) {
+				continue;
+			}
+			if (pass == 0 && held->index != stream->index) {
+				continue;
+			}
+			used_held[i] = true;
+			return held->label;
+		}
+	}
+	return NULL;
+}
+
+static bool stream_label_is_duplicate(const struct vlmx_audio_stream *streams,
+		size_t count, size_t idx) {
+	for (size_t j = 0; j < count; j++) {
+		if (j != idx &&
+				strcmp(streams[j].label, streams[idx].label) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void stabilize_stream_labels(struct vlmx_state *state,
+		struct vlmx_audio_stream *streams, size_t count) {
+	bool *duplicate = NULL;
+	if (count > 0) {
+		duplicate = calloc(count, sizeof(*duplicate));
+	}
+	if (duplicate != NULL) {
+		for (size_t i = 0; i < count; i++) {
+			duplicate[i] = stream_label_is_duplicate(streams,
+				count, i);
+		}
+	}
+	bool used_held[VLMX_MAX_OVERRIDES] = {false};
+	for (size_t i = 0; i < count; i++) {
+		bool generic = stream_label_is_generic(streams[i].label);
+		bool duplicate_label = duplicate != NULL && duplicate[i];
+		if (!generic && !duplicate_label && !streams[i].corked) {
+			continue;
+		}
+		char key[VL_MAX_NAME * 3];
+		stream_identity(&streams[i], key, sizeof(key));
+		const char *previous = previous_stream_label(state,
+			&streams[i], key, streams, count, used_held);
+		if (previous != NULL) {
+			copy_label(streams[i].label, sizeof(streams[i].label),
+				previous);
+		}
+	}
+	free(duplicate);
 }
 
 static struct vlmx_held_stream *slot_for_held_stream(
@@ -421,7 +528,8 @@ static struct vlmx_held_stream *slot_for_held_stream(
 
 static void hold_stream(struct vlmx_state *state,
 		const struct vlmx_audio_stream *stream, const char *key,
-		uint64_t expires_ms) {	struct vlmx_held_stream *held = NULL;
+		uint64_t expires_ms) {
+	struct vlmx_held_stream *held = NULL;
 	for (int i = 0; i < VLMX_MAX_OVERRIDES; i++) {
 		struct vlmx_held_stream *candidate = &state->held_streams[i];
 		if (candidate->valid && candidate->index == stream->index &&
@@ -444,19 +552,11 @@ static void hold_stream(struct vlmx_state *state,
 	held->expires_ms = expires_ms;
 }
 
-static bool held_target_has_identity(
-		const struct vlmx_held_stream *held) {
-	const struct vlmx_media_target *target = &held->media_target;
-	return target->app_name[0] != '\0' ||
-		target->app_binary[0] != '\0' ||
-		target->app_id[0] != '\0' ||
-		target->media_name[0] != '\0';
-}
-
 // Mimic swaync's MPRIS widget: keep a row alive while its player exists.
 static bool held_player_alive(struct vlmx_state *state,
 		const struct vlmx_held_stream *held) {
-	if (state->media == NULL || !held_target_has_identity(held)) {
+	if (state->media == NULL ||
+			!vlmx_media_target_has_identity(&held->media_target)) {
 		return false;
 	}
 	bool has_player = false;
@@ -640,7 +740,7 @@ static void append_stream_rows(struct vlmx_state *state,
 				.volume = max_volume,
 				.mute = all_muted,
 			};
-			snprintf(parent.label, sizeof(parent.label), "%s",
+			copy_label(parent.label, sizeof(parent.label),
 				stream_app_label(first));
 			append_row(state, rows, count, capacity, parent);
 		}
@@ -676,7 +776,7 @@ static void append_stream_rows(struct vlmx_state *state,
 
 static void validate_key(struct vlmx_key *key, const struct vlmx_row *rows,
 		size_t count) {
-	if (key->valid && !key_exists(NULL, rows, count, *key)) {
+	if (key->valid && !key_exists(rows, count, *key)) {
 		*key = vlmx_key_none();
 	}
 }
@@ -730,7 +830,7 @@ bool state_sync_rows(struct vlmx_state *state) {
 	}
 
 	uint64_t now = vlmx_now_ms();
-	prune_overrides(state, now, NULL);
+	prune_overrides(state, now);
 	prune_held_streams(state, now);
 	if (state->config.stream_hold_ms == 0) {
 		memset(state->held_streams, 0, sizeof(state->held_streams));
@@ -751,20 +851,19 @@ bool state_sync_rows(struct vlmx_state *state) {
 		for (size_t i = 0; i < state->last_stream_count; i++) {
 			const struct vlmx_audio_stream *prev =
 				&state->last_streams[i];
-			bool present = false;
-			for (size_t j = 0; j < snapshot.stream_count; j++) {
-				if (snapshot.streams[j].index == prev->index) {
-					present = true;
-					break;
-				}
-			}
-			if (present) {
+			if (stream_index_present(snapshot.streams,
+					snapshot.stream_count, prev->index)) {
 				continue;
 			}
 			char key[VL_MAX_NAME * 3];
-			stream_hold_key(prev, key, sizeof(key));
+			stream_identity(prev, key, sizeof(key));
 			hold_stream(state, prev, key, hold_expires);
 		}
+		// Do this after creating holds for vanished streams so a stream
+		// recreated in the same update (new index, transient media name)
+		// can still recover its previous label.
+		stabilize_stream_labels(state, snapshot.streams,
+			snapshot.stream_count);
 	}
 
 	// Build the effective stream list: live streams plus placeholders
@@ -782,11 +881,11 @@ bool state_sync_rows(struct vlmx_state *state) {
 			effective[effective_count] = snapshot.streams[i];
 			effective[effective_count].held = false;
 			char key[VL_MAX_NAME * 3];
-			stream_hold_key(&snapshot.streams[i], key, sizeof(key));
+			stream_identity(&snapshot.streams[i], key, sizeof(key));
 			size_t live_count = 0;
 			for (size_t j = 0; j < snapshot.stream_count; j++) {
 				char other[VL_MAX_NAME * 3];
-				stream_hold_key(&snapshot.streams[j], other,
+				stream_identity(&snapshot.streams[j], other,
 					sizeof(other));
 				if (strcmp(key, other) == 0) {
 					live_count++;
@@ -801,7 +900,7 @@ bool state_sync_rows(struct vlmx_state *state) {
 			size_t survivors = 0;
 			for (size_t j = 0; j < state->last_stream_count; j++) {
 				char other[VL_MAX_NAME * 3];
-				stream_hold_key(&state->last_streams[j], other,
+				stream_identity(&state->last_streams[j], other,
 					sizeof(other));
 				if (strcmp(key, other) != 0) {
 					continue;
@@ -815,8 +914,14 @@ bool state_sync_rows(struct vlmx_state *state) {
 				}
 			}
 			bool allow_fallback = live_count > survivors;
+			bool survived = stream_index_present(state->last_streams,
+				state->last_stream_count,
+				snapshot.streams[i].index);
 			// Prefer a held entry with the same index; otherwise fall
-			// back to any unmatched entry with the same identity.
+			// back to any unmatched entry with the same identity. A
+			// surviving stream must not absorb the placeholder of a
+			// vanished sibling, and a live index must not be taken as
+			// a fallback.
 			struct vlmx_held_stream *held = NULL;
 			for (int pass = 0; pass < 2 && held == NULL; pass++) {
 				for (int h = 0; h < VLMX_MAX_OVERRIDES; h++) {
@@ -830,7 +935,12 @@ bool state_sync_rows(struct vlmx_state *state) {
 							snapshot.streams[i].index) {
 						continue;
 					}
-					if (pass == 1 && !allow_fallback) {
+					if (pass == 1 &&
+							(!allow_fallback || survived ||
+							stream_index_present(
+								snapshot.streams,
+								snapshot.stream_count,
+								candidate->index))) {
 						continue;
 					}
 					held = candidate;
@@ -1584,8 +1694,7 @@ void state_tick(struct vlmx_state *state) {
 		}
 	}
 
-	bool removed = false;
-	prune_overrides(state, now, &removed);
+	bool removed = prune_overrides(state, now);
 	bool held_removed = prune_held_streams(state, now);
 	if (removed || held_removed) {
 		bool changed = state_sync_rows(state);

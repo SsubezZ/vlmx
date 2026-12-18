@@ -916,11 +916,7 @@ void render_panel(struct vlmx_surface *surface) {
 		uint32_t normal_text = config->row_text_color_set ?
 			config->row_text_color : config->text_color;
 		uint32_t text_color;
-		if (message) {
-			text_color = config->muted_color;
-		} else if (held) {
-			text_color = config->muted_color;
-		} else if (row->mute) {
+		if (message || held || row->mute) {
 			text_color = config->muted_color;
 		} else {
 			text_color = normal_text;

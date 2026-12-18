@@ -1,4 +1,3 @@
-#include <ctype.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -88,25 +87,11 @@ static void media_player_status_changed(GObject *object, GParamSpec *pspec,
 	}
 }
 
-static void media_normalize(const char *input, char *out, size_t out_size) {
-	if (out_size == 0) {
-		return;
-	}
-	size_t j = 0;
-	for (const unsigned char *p = (const unsigned char *)input;
-			p != NULL && *p != '\0' && j + 1 < out_size; p++) {
-		if (isalnum(*p)) {
-			out[j++] = (char)tolower(*p);
-		}
-	}
-	out[j] = '\0';
-}
-
 static bool media_name_matches(const char *a, const char *b) {
 	char na[VL_MAX_NAME];
 	char nb[VL_MAX_NAME];
-	media_normalize(a, na, sizeof(na));
-	media_normalize(b, nb, sizeof(nb));
+	vlmx_normalize_identity(a, na, sizeof(na));
+	vlmx_normalize_identity(b, nb, sizeof(nb));
 	if (strlen(na) < 2 || strlen(nb) < 2) {
 		return false;
 	}
@@ -144,16 +129,6 @@ static char *media_query_identity(const char *instance) {
 	g_variant_unref(value);
 	g_variant_unref(reply);
 	return identity;
-}
-
-static bool media_target_has_identity(const struct vlmx_media_target *target) {
-	if (target == NULL) {
-		return false;
-	}
-	return target->app_name[0] != '\0' ||
-		target->app_binary[0] != '\0' ||
-		target->app_id[0] != '\0' ||
-		target->media_name[0] != '\0';
 }
 
 static bool media_player_matches(const struct vlmx_media_player *entry,
@@ -214,7 +189,7 @@ static struct vlmx_media_player *media_select_player_locked(
 	if (match != NULL) {
 		return match;
 	}
-	if (media_target_has_identity(target)) {
+	if (vlmx_media_target_has_identity(target)) {
 		return NULL;
 	}
 	return playing != NULL ? playing : first;
