@@ -264,14 +264,24 @@ void surface_send_frame(struct vlmx_surface *surface) {
 	if (width == 0 || height == 0) {
 		return;
 	}
+	// The backdrop only needs to cover the output for input; a 1x1 buffer
+	// stretched over the surface avoids allocating a full-screen image.
+	bool tiny_backdrop = surface->kind == VL_SURFACE_BACKDROP &&
+		surface->viewport != NULL;
+	uint32_t buffer_w = tiny_backdrop ? 1 : width;
+	uint32_t buffer_h = tiny_backdrop ? 1 : height;
 	struct vlmx_pool_buffer *buffer = vlmx_get_next_buffer(state->shm,
-		surface->buffers, width, height);
+		surface->buffers, buffer_w, buffer_h);
 	if (buffer == NULL) {
 		surface->dirty = true;
 		schedule_frame_and_commit(surface);
 		return;
 	}
 	surface->current_buffer = buffer;
+	if (tiny_backdrop) {
+		wp_viewport_set_destination(surface->viewport,
+			surface->width, surface->height);
+	}
 	if (surface->kind == VL_SURFACE_PANEL) {
 		render_panel(surface);
 	} else {
@@ -332,6 +342,10 @@ void surface_destroy(struct vlmx_surface *surface) {
 	if (surface->frame_callback != NULL) {
 		wl_callback_destroy(surface->frame_callback);
 		surface->frame_callback = NULL;
+	}
+	if (surface->viewport != NULL) {
+		wp_viewport_destroy(surface->viewport);
+		surface->viewport = NULL;
 	}
 	if (surface->layer_surface != NULL) {
 		zwlr_layer_surface_v1_destroy(surface->layer_surface);
@@ -405,6 +419,10 @@ void surface_create_backdrop(struct vlmx_state *state) {
 
 	surface->wl_surface = wl_compositor_create_surface(state->compositor);
 	wl_surface_add_listener(surface->wl_surface, &surface_listener, surface);
+	if (state->viewporter != NULL) {
+		surface->viewport = wp_viewporter_get_viewport(
+			state->viewporter, surface->wl_surface);
+	}
 	surface->layer_surface = zwlr_layer_shell_v1_get_layer_surface(
 		state->layer_shell, surface->wl_surface,
 		surface->layer_output != NULL ?
@@ -926,6 +944,9 @@ static void handle_global(void *data, struct wl_registry *registry,
 	} else if (strcmp(interface, wl_shm_interface.name) == 0) {
 		state->shm = wl_registry_bind(registry, name,
 			&wl_shm_interface, 1);
+	} else if (strcmp(interface, wp_viewporter_interface.name) == 0) {
+		state->viewporter = wl_registry_bind(registry, name,
+			&wp_viewporter_interface, 1);
 	} else if (strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
 		uint32_t v = version < 1 ? version : 1;
 		state->layer_shell = wl_registry_bind(registry, name,
@@ -1010,6 +1031,10 @@ void wayland_finish(struct vlmx_state *state) {
 	struct vlmx_output *output, *output_tmp;
 	wl_list_for_each_safe(output, output_tmp, &state->outputs, link) {
 		destroy_output(output);
+	}
+	if (state->viewporter != NULL) {
+		wp_viewporter_destroy(state->viewporter);
+		state->viewporter = NULL;
 	}
 	if (state->cursor_shape_manager != NULL) {
 		wp_cursor_shape_manager_v1_destroy(state->cursor_shape_manager);
