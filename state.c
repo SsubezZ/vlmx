@@ -37,6 +37,7 @@ void state_init(struct vlmx_state *state) {
 	configure_text(state->scratch_cairo, state->scratch_pango);
 	state->repeat_delay_ms = 400;
 	state->repeat_rate_ms = 40;
+	state->timeout_deadline_ms = 0;
 }
 
 void state_request_exit(struct vlmx_state *state) {
@@ -1205,6 +1206,7 @@ void state_show(struct vlmx_state *state) {
 		return;
 	}
 	state->visible = true;
+	state_timeout_reset(state);
 	reset_pointer_state(state);
 	state_sync_rows(state);
 	select_initial_row(state);
@@ -1552,6 +1554,7 @@ void state_handle_key(struct vlmx_state *state, uint32_t key, bool pressed,
 		if (!state->visible) {
 			return;
 		}
+		state_timeout_reset(state);
 		state->selection_touched = true;
 		// Ignore compositor repeat events; the client-side timer below
 		// handles held keys.
@@ -1572,6 +1575,15 @@ void state_handle_key(struct vlmx_state *state, uint32_t key, bool pressed,
 	} else if (state->pressed_key_valid && state->pressed_key == key) {
 		state->pressed_key_valid = false;
 		state->repeat_active = false;
+	}
+}
+
+void state_timeout_reset(struct vlmx_state *state) {
+	if (state->config.timeout_ms > 0) {
+		state->timeout_deadline_ms = vlmx_now_ms() +
+			(uint64_t)state->config.timeout_ms;
+	} else {
+		state->timeout_deadline_ms = 0;
 	}
 }
 
@@ -1641,6 +1653,14 @@ int state_next_timeout_ms(struct vlmx_state *state) {
 			}
 		}
 	}
+	if (state->visible && state->config.timeout_ms > 0) {
+		uint64_t now = vlmx_now_ms();
+		int idle_timeout = state->timeout_deadline_ms > now ?
+			(int)(state->timeout_deadline_ms - now) : 0;
+		if (timeout < 0 || idle_timeout < timeout) {
+			timeout = idle_timeout;
+		}
+	}
 	return timeout;
 }
 
@@ -1652,8 +1672,14 @@ void state_tick(struct vlmx_state *state) {
 		if (!state->running) {
 			state_repeat_stop(state);
 		} else {
+			state_timeout_reset(state);
 			state->repeat_next_ms = now + state->repeat_rate_ms;
 		}
+	}
+	if (state->visible && state->config.timeout_ms > 0 &&
+			now >= state->timeout_deadline_ms) {
+		state_request_exit(state);
+		return;
 	}
 
 	bool removed = prune_overrides(state, now);

@@ -290,6 +290,14 @@ Command-line overrides are applied after the file and remain active when
 
 	Default: 1
 
+*timeout*=_milliseconds_
+	Exit automatically when the mixer has been visible for this long without
+	any keyboard or pointer input. Key presses (including held-key repeats),
+	pointer motion and entry, button presses, and wheel events reset the
+	countdown. Set to 0 to disable the timeout.
+
+	Default: 0
+
 *show-sink*=_0|1_
 	Show the default sink row.
 
