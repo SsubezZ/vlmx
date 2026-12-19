@@ -41,9 +41,11 @@ bar-border-size=1
 row-padding=6,10,6,10
 row-border-size=1
 # Label column width; long-label-width is used when any row's label is
-# wider than label-width (0 keeps label-width always).
+# wider than label-width (0 keeps label-width always). auto-label-width=1
+# measures the widest current label instead and ignores both.
 label-width=15
 long-label-width=26
+auto-label-width=0
 # Horizontal gap on each side of the bar.
 column-spacing=12
 row-spacing=5

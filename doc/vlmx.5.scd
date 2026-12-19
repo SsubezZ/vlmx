@@ -203,6 +203,14 @@ Command-line overrides are applied after the file and remain active when
 
 	Default: 0
 
+*auto-label-width*=_0|1_
+	Size the label column from the widest label currently shown, including
+	the indentation of grouped rows. While enabled, *label-width*,
+	*long-label-width* and *active-label-width* are ignored. The width is not
+	capped, so a single long title can widen the panel.
+
+	Default: 0
+
 *column-spacing*=_px_
 	Horizontal spacing on each side of the bar, between the label and bar
 	columns and between the bar and percentage columns. When *show-bar* is

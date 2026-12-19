@@ -45,6 +45,7 @@ struct vlmx_config {
 	int row_border_size;
 	int label_width;
 	int long_label_width;
+	bool auto_label_width;
 	int column_spacing;
 	int row_spacing;
 	int section_spacing;
