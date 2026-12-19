@@ -395,9 +395,9 @@ void surface_create_panel(struct vlmx_state *state) {
 	zwlr_layer_surface_v1_set_margin(surface->layer_surface,
 		state->config.margin.top, state->config.margin.right,
 		state->config.margin.bottom, state->config.margin.left);
-	// keyboard_interactivity: 1 = exclusive.
+	// keyboard_interactivity: 1 = exclusive, 0 = none.
 	zwlr_layer_surface_v1_set_keyboard_interactivity(
-		surface->layer_surface, 1);
+		surface->layer_surface, state->config.keybinds ? 1 : 0);
 	state->panel = surface;
 	wl_surface_commit(surface->wl_surface);
 }

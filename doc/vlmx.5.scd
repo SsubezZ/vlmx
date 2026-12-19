@@ -215,9 +215,10 @@ Command-line overrides are applied after the file and remain active when
 	Horizontal spacing on each side of the bar, between the label and bar
 	columns and between the bar and percentage columns. When *show-bar* is
 	disabled, it is the gap between the label and percentage columns.
-	Percentage text is left-aligned in its column, so this is also the
-	visible gap after the bar. When *width* is larger than the natural width,
-	the extra space is still added before the percentage column.
+	Percentage and mute text are right-aligned in the column, so the gap
+	after the bar grows for shorter values. When *width* is larger than the
+	natural width, the extra space is still added before the percentage
+	column.
 
 	Default: 0
 
@@ -287,6 +288,13 @@ Command-line overrides are applied after the file and remain active when
 	Create a full-screen transparent backdrop and hide the mixer when it is
 	clicked. When disabled, no backdrop is created and clicks outside the
 	panel go to the windows below.
+
+	Default: 1
+
+*keybinds*=_0|1_
+	Take exclusive keyboard focus while the mixer is open so keyboard
+	shortcuts work. Set to 0 to leave keyboard focus with the active window;
+	mouse controls and wheel adjustment still work.
 
 	Default: 1
 
