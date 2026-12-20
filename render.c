@@ -66,6 +66,13 @@ static void rounded_rect_uniform(cairo_t *cairo, double x, double y,
 	rounded_rect_radii(cairo, x, y, w, h, radius, radius, radius, radius);
 }
 
+static void fill_rounded_uniform(cairo_t *cairo, double x, double y,
+		double w, double h, double radius, uint32_t color) {
+	rounded_rect_uniform(cairo, x, y, w, h, radius);
+	set_source_color(cairo, color);
+	cairo_fill(cairo);
+}
+
 static void fill_rounded_border(cairo_t *cairo, double x, double y,
 		double w, double h, double radius, int border_size,
 		uint32_t color) {
@@ -168,8 +175,7 @@ static bool row_selected(const struct vlmx_state *state,
 	if (row->kind == VL_ROW_MESSAGE) {
 		return false;
 	}
-	struct vlmx_key key = {.kind = row->kind, .index = row->index,
-		.valid = true};
+	struct vlmx_key key = vlmx_row_key(row);
 	return vlmx_key_eq(key, state->selected);
 }
 
@@ -178,8 +184,7 @@ static bool row_hovered(const struct vlmx_state *state,
 	if (row->kind == VL_ROW_MESSAGE) {
 		return false;
 	}
-	struct vlmx_key key = {.kind = row->kind, .index = row->index,
-		.valid = true};
+	struct vlmx_key key = vlmx_row_key(row);
 	if (vlmx_key_eq(key, state->hovered)) {
 		return true;
 	}
@@ -191,8 +196,7 @@ static bool row_media_visible(const struct vlmx_state *state,
 	if (!state->config.show_media_controls || !row->media_controls) {
 		return false;
 	}
-	struct vlmx_key key = {.kind = row->kind, .index = row->index,
-		.valid = true};
+	struct vlmx_key key = vlmx_row_key(row);
 	return vlmx_key_eq(key, state->hovered) ||
 		vlmx_key_eq(key, state->selected);
 }
@@ -277,25 +281,45 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 		config->bar_width + 2 * border_n : 0;
 	out->percent_col_w = percent_col_w;
 	out->content_h = content_height(state, line_h);
-	int border = config->border_size * 2;
-	int column_gaps = config->show_bar ?
-		config->column_spacing * 2 : config->column_spacing;
-	int row_natural_w = config->row_padding.left +
-		config->row_padding.right +
-		(int)ceil(out->label_col_w + out->bar_w +
-			out->percent_col_w) + column_gaps;
-	out->natural_width = border + config->padding.left +
-		config->padding.right + row_natural_w;
-	out->natural_height = border + config->padding.top +
-		config->padding.bottom + out->content_h;
 }
 
 void measure_panel(struct vlmx_state *state, int *width, int *height) {
 	struct vlmx_layout metrics;
 	memset(&metrics, 0, sizeof(metrics));
 	base_metrics(state, state->scratch_pango, &metrics);
-	*width = metrics.natural_width;
-	*height = metrics.natural_height;
+	struct vlmx_config *config = &state->config;
+	int border = config->border_size * 2;
+	int gaps = config->show_bar ?
+		config->column_spacing * 2 : config->column_spacing;
+	*width = border + config->padding.left + config->padding.right +
+		config->row_padding.left + config->row_padding.right +
+		(int)ceil(metrics.label_col_w + metrics.bar_w +
+			metrics.percent_col_w) + gaps;
+	*height = border + config->padding.top + config->padding.bottom +
+		metrics.content_h;
+}
+
+void panel_required_size(struct vlmx_state *state, int *width, int *height) {
+	int natural_w = 0;
+	int natural_h = 0;
+	measure_panel(state, &natural_w, &natural_h);
+	int req_w = state->config.width > natural_w ?
+		state->config.width : natural_w;
+	int req_h = natural_h;
+	if (state->config.max_height > 0 &&
+			req_h > state->config.max_height) {
+		req_h = state->config.max_height;
+	}
+	*width = req_w < 1 ? 1 : req_w;
+	*height = req_h < 1 ? 1 : req_h;
+}
+
+void ensure_panel_layout(struct vlmx_state *state) {
+	struct vlmx_surface *panel = state->panel;
+	if (panel == NULL || !panel->configured) {
+		return;
+	}
+	layout_rows(state, state->scratch_pango, panel->width, panel->height);
 }
 
 void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
@@ -439,14 +463,14 @@ static void draw_label(cairo_t *cairo, PangoContext *pango,
 	if (prefix_reveal) {
 		int prefix_len = row->label_prefix_len;
 		pango_layout_set_text(layout, row->label, prefix_len);
-		int text_w = 0, text_h = 0;
-		pango_layout_get_pixel_size(layout, &text_w, &text_h);
+		int text_h = 0;
+		pango_layout_get_pixel_size(layout, NULL, &text_h);
 		int draw_y = (int)floor(y + (row_h - text_h) / 2.0 + 0.5);
 		cairo_move_to(cairo, floor(x + 0.5), draw_y);
 		pango_cairo_show_layout(cairo, layout);
 
 		pango_layout_set_text(layout, row->label + prefix_len, -1);
-		pango_layout_get_pixel_size(layout, &text_w, &text_h);
+		pango_layout_get_pixel_size(layout, NULL, &text_h);
 		draw_y = (int)floor(y + (row_h - text_h) / 2.0 + 0.5);
 		double viewport_x = x + row->label_prefix_w;
 		double viewport_w = width - row->label_prefix_w;
@@ -466,8 +490,8 @@ static void draw_label(cairo_t *cairo, PangoContext *pango,
 		pango_layout_set_width(layout, (int)(width * PANGO_SCALE));
 		pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
 	}
-	int text_w = 0, text_h = 0;
-	pango_layout_get_pixel_size(layout, &text_w, &text_h);
+	int text_h = 0;
+	pango_layout_get_pixel_size(layout, NULL, &text_h);
 	double draw_y = floor(y + (row_h - text_h) / 2.0 + 0.5);
 	if (reveal) {
 		cairo_save(cairo);
@@ -489,8 +513,8 @@ static void draw_percent(cairo_t *cairo, PangoContext *pango,
 	PangoLayout *layout = pango_layout_new(pango);
 	pango_layout_set_font_description(layout, config->font_desc);
 	pango_layout_set_text(layout, text, -1);
-	int text_w = 0, text_h = 0;
-	pango_layout_get_pixel_size(layout, &text_w, &text_h);
+	int text_h = 0;
+	pango_layout_get_pixel_size(layout, NULL, &text_h);
 	set_source_color(cairo, color);
 	cairo_move_to(cairo, floor(column_x + 0.5),
 		floor(y + (row_h - text_h) / 2.0 + 0.5));
@@ -535,10 +559,8 @@ static void draw_bar(cairo_t *cairo, struct vlmx_config *config,
 	}
 	double outer_radius = inner_radius + border_n;
 
-	rounded_rect_uniform(cairo, inner_x, inner_y, inner_w, inner_h,
-		inner_radius);
-	set_source_color(cairo, config->bar_empty_color);
-	cairo_fill(cairo);
+	fill_rounded_uniform(cairo, inner_x, inner_y, inner_w, inner_h,
+		inner_radius, config->bar_empty_color);
 
 	double fill_w = inner_w * fraction;
 	if (fill_w > 0) {
@@ -571,26 +593,17 @@ static void draw_media_icon(cairo_t *cairo, int button, bool playing,
 		bar_w = 2.0;
 	}
 	double bar_h = floor(size * 0.74);
-	if (button == VL_MEDIA_PREVIOUS) {
-		double bar_x = floor(cx - size * 0.44);
+	if (button == VL_MEDIA_PREVIOUS || button == VL_MEDIA_NEXT) {
+		bool previous = button == VL_MEDIA_PREVIOUS;
+		double bar_x = previous ? floor(cx - size * 0.44) :
+			floor(cx + size * 0.44 - bar_w);
 		double bar_y = floor(cy - bar_h / 2.0);
 		cairo_rectangle(cairo, bar_x, bar_y, bar_w, bar_h);
 		cairo_fill(cairo);
-		double tip_x = floor(cx - size * 0.20);
-		double base_x = floor(cx + size * 0.42);
-		double center_y = floor(cy) + 0.5;
-		cairo_move_to(cairo, tip_x, center_y);
-		cairo_line_to(cairo, base_x, center_y - half);
-		cairo_line_to(cairo, base_x, center_y + half);
-		cairo_close_path(cairo);
-		cairo_fill(cairo);
-	} else if (button == VL_MEDIA_NEXT) {
-		double bar_x = floor(cx + size * 0.44 - bar_w);
-		double bar_y = floor(cy - bar_h / 2.0);
-		cairo_rectangle(cairo, bar_x, bar_y, bar_w, bar_h);
-		cairo_fill(cairo);
-		double tip_x = floor(cx + size * 0.20);
-		double base_x = floor(cx - size * 0.42);
+		double tip_x = previous ? floor(cx - size * 0.20) :
+			floor(cx + size * 0.20);
+		double base_x = previous ? floor(cx + size * 0.42) :
+			floor(cx - size * 0.42);
 		double center_y = floor(cy) + 0.5;
 		cairo_move_to(cairo, tip_x, center_y);
 		cairo_line_to(cairo, base_x, center_y - half);
@@ -625,8 +638,7 @@ static void draw_row_media_controls(cairo_t *cairo,
 		struct vlmx_state *state, const struct vlmx_row *row,
 		double row_y, bool has_player, bool playing) {
 	struct vlmx_config *config = &state->config;
-	struct vlmx_key key = {.kind = row->kind, .index = row->index,
-		.valid = true};
+	struct vlmx_key key = vlmx_row_key(row);
 	uint32_t normal_text = config->row_text_color_set ?
 		config->row_text_color : config->text_color;
 	uint32_t icon_color = has_player ? normal_text : config->muted_color;
@@ -638,25 +650,19 @@ static void draw_row_media_controls(cairo_t *cairo,
 		double x = rect->x;
 		double y = row_y + rect->y;
 		if ((config->row_background_color & 0xFF) != 0) {
-			rounded_rect_uniform(cairo, x, y, rect->w, rect->h,
-				ROW_RADIUS);
-			set_source_color(cairo, config->row_background_color);
-			cairo_fill(cairo);
+			fill_rounded_uniform(cairo, x, y, rect->w, rect->h,
+				ROW_RADIUS, config->row_background_color);
 		}
 		bool pressed = vlmx_key_eq(key, state->media_pressed) &&
 			state->media_pressed_button == i;
 		bool hovered = vlmx_key_eq(key, state->media_hovered) &&
 			state->media_hovered_button == i;
 		if (pressed) {
-			rounded_rect_uniform(cairo, x, y, rect->w, rect->h,
-				ROW_RADIUS);
-			set_source_color(cairo, config->selected_color);
-			cairo_fill(cairo);
+			fill_rounded_uniform(cairo, x, y, rect->w, rect->h,
+				ROW_RADIUS, config->selected_color);
 		} else if (hovered) {
-			rounded_rect_uniform(cairo, x, y, rect->w, rect->h,
-				ROW_RADIUS);
-			set_source_color(cairo, config->hover_color);
-			cairo_fill(cairo);
+			fill_rounded_uniform(cairo, x, y, rect->w, rect->h,
+				ROW_RADIUS, config->hover_color);
 		}
 		fill_rounded_border(cairo, x, y, rect->w, rect->h,
 			ROW_RADIUS, config->row_border_size,
@@ -681,18 +687,6 @@ static void draw_row_media_controls(cairo_t *cairo,
 		double cy = floor(row_y + rect->y + rect->h / 2.0) + 0.5;
 		draw_media_icon(cairo, i, playing, cx, cy, size, icon_color);
 	}
-}
-
-static double surface_scale(struct vlmx_surface *surface) {
-	if (surface->surface_output != NULL &&
-			surface->surface_output->scale > 0) {
-		return surface->surface_output->scale;
-	}
-	if (surface->layer_output != NULL &&
-			surface->layer_output->scale > 0) {
-		return surface->layer_output->scale;
-	}
-	return 1.0;
 }
 
 static void draw_group_containers(cairo_t *cairo,
@@ -726,10 +720,9 @@ static void draw_group_containers(cairo_t *cairo,
 				config->row_border_size,
 				config->row_border_color);
 		} else if ((config->row_background_color & 0xFF) != 0) {
-			rounded_rect_uniform(cairo, layout->inner_x, top,
-				layout->inner_w, height, ROW_RADIUS);
-			set_source_color(cairo, config->row_background_color);
-			cairo_fill(cairo);
+			fill_rounded_uniform(cairo, layout->inner_x, top,
+				layout->inner_w, height, ROW_RADIUS,
+				config->row_background_color);
 		}
 	}
 }
@@ -833,8 +826,7 @@ void render_panel(struct vlmx_surface *surface) {
 		state->label_scroll_offset = 0;
 	} else {
 		struct vlmx_row *scroll_row = &state->rows[scroll_idx];
-		struct vlmx_key target = {.kind = scroll_row->kind,
-			.index = scroll_row->index, .valid = true};
+		struct vlmx_key target = vlmx_row_key(scroll_row);
 		uint64_t now = vlmx_now_ms();
 		if (!vlmx_key_eq(target, state->label_scroll_key) ||
 				state->label_scroll_width != scroll_row->label_w ||
@@ -876,22 +868,19 @@ void render_panel(struct vlmx_surface *surface) {
 		}
 		bool grouped = row->group_id != 0;
 		if (!grouped && (config->row_background_color & 0xFF) != 0) {
-			rounded_rect_uniform(cairo, layout->inner_x, y,
-				layout->inner_w, row_h, ROW_RADIUS);
-			set_source_color(cairo, config->row_background_color);
-			cairo_fill(cairo);
+			fill_rounded_uniform(cairo, layout->inner_x, y,
+				layout->inner_w, row_h, ROW_RADIUS,
+				config->row_background_color);
 		}
 		if (row_selected(state, row)) {
-			rounded_rect_uniform(cairo, layout->inner_x, y,
-				layout->inner_w, row_h, ROW_RADIUS);
-			set_source_color(cairo, config->selected_color);
-			cairo_fill(cairo);
+			fill_rounded_uniform(cairo, layout->inner_x, y,
+				layout->inner_w, row_h, ROW_RADIUS,
+				config->selected_color);
 		}
 		if (row_hovered(state, row)) {
-			rounded_rect_uniform(cairo, layout->inner_x, y,
-				layout->inner_w, row_h, ROW_RADIUS);
-			set_source_color(cairo, config->hover_color);
-			cairo_fill(cairo);
+			fill_rounded_uniform(cairo, layout->inner_x, y,
+				layout->inner_w, row_h, ROW_RADIUS,
+				config->hover_color);
 		}
 		if (!grouped) {
 			fill_rounded_border(cairo, layout->inner_x, y,
@@ -1020,11 +1009,7 @@ bool media_button_at(struct vlmx_state *state, double x, double y,
 					x >= rect->x && x < rect->x + rect->w &&
 					y >= rect_y && y < rect_y + rect->h) {
 				if (out_key != NULL) {
-					*out_key = (struct vlmx_key){
-						.kind = row->kind,
-						.index = row->index,
-						.valid = true,
-					};
+					*out_key = vlmx_row_key(row);
 				}
 				if (out_button != NULL) {
 					*out_button = i;

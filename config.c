@@ -6,10 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <unistd.h>
 
 #include "config.h"
-#include "vlmx.h"
 
 static char *trim(char *s) {
 	while (isspace((unsigned char)*s)) {
@@ -99,25 +97,22 @@ static bool parse_directional(const char *s, struct vlmx_directional *out) {
 	int values[4] = {0};
 	int count = 0;
 	char *saveptr = NULL;
-	for (char *token = strtok_r(copy, ",", &saveptr);
-			token != NULL && count < 4;
-			token = strtok_r(NULL, ",", &saveptr)) {
+	bool valid = true;
+	char *token = strtok_r(copy, ",", &saveptr);
+	while (valid && token != NULL && count < 4) {
 		char *t = trim(token);
 		if (!parse_int_ge(t, &values[count], 0, 100000)) {
-			free(copy);
-			return false;
+			valid = false;
+			break;
 		}
 		count++;
+		token = strtok_r(NULL, ",", &saveptr);
 	}
-	if (saveptr != NULL && count == 4) {
-		char *extra = strtok_r(NULL, ",", &saveptr);
-		if (extra != NULL && *trim(extra) != '\0') {
-			free(copy);
-			return false;
-		}
+	if (valid && token != NULL && *trim(token) != '\0') {
+		valid = false;
 	}
 	free(copy);
-	if (count == 0) {
+	if (!valid || count == 0) {
 		return false;
 	}
 	switch (count) {
@@ -143,33 +138,40 @@ static bool parse_directional(const char *s, struct vlmx_directional *out) {
 	return true;
 }
 
-static bool parse_anchor(const char *s, uint32_t *out) {
-	if (strcmp(s, "top-right") == 0) {
-		*out = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
-			ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
-	} else if (strcmp(s, "top-center") == 0) {
-		*out = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
-	} else if (strcmp(s, "top-left") == 0) {
-		*out = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
-			ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
-	} else if (strcmp(s, "bottom-right") == 0) {
-		*out = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
-			ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
-	} else if (strcmp(s, "bottom-center") == 0) {
-		*out = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM;
-	} else if (strcmp(s, "bottom-left") == 0) {
-		*out = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
-			ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
-	} else if (strcmp(s, "center-right") == 0) {
-		*out = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
-	} else if (strcmp(s, "center-left") == 0) {
-		*out = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
-	} else if (strcmp(s, "center") == 0) {
-		*out = 0;
-	} else {
-		return false;
+struct vlmx_named_value {
+	const char *name;
+	uint32_t value;
+};
+
+static const struct vlmx_named_value layer_values[] = {
+	{"background", ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND},
+	{"bottom", ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM},
+	{"top", ZWLR_LAYER_SHELL_V1_LAYER_TOP},
+	{"overlay", ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY},
+};
+
+static const struct vlmx_named_value anchor_values[] = {
+	{"top-right", ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT},
+	{"top-center", ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP},
+	{"top-left", ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT},
+	{"bottom-right", ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT},
+	{"bottom-center", ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM},
+	{"bottom-left", ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT},
+	{"center-right", ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT},
+	{"center-left", ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT},
+	{"center", 0},
+};
+
+static bool parse_named_value(const char *s,
+		const struct vlmx_named_value *values, size_t count,
+		uint32_t *out) {
+	for (size_t i = 0; i < count; i++) {
+		if (strcmp(s, values[i].name) == 0) {
+			*out = values[i].value;
+			return true;
+		}
 	}
-	return true;
+	return false;
 }
 
 static bool set_string(char **dst, const char *value) {
@@ -188,8 +190,6 @@ void config_init_defaults(struct vlmx_config *config) {
 	config->font = strdup("monospace 11");
 	config->font_desc = pango_font_description_from_string(config->font);
 
-	config->width = 0;
-	config->max_height = 0;
 	config->padding = (struct vlmx_directional){12, 16, 12, 16};
 	config->margin = (struct vlmx_directional){8, 8, 8, 8};
 	config->border_size = 1;
@@ -198,13 +198,9 @@ void config_init_defaults(struct vlmx_config *config) {
 	config->background_color = 0x222B30F2;
 	config->border_color = 0x3E474CFF;
 	config->text_color = 0xBDE6FBFF;
-	config->row_background_color = 0x00000000;
 	config->row_text_color = 0xBDE6FBFF;
-	config->row_border_color = 0x00000000;
-	config->row_text_color_set = false;
 	config->bar_fill_color = 0xADD3E7FF;
 	config->bar_empty_color = 0x1D262BFF;
-	config->bar_border_color = 0x00000000;
 	config->muted_color = 0x718A96FF;
 	config->hover_color = 0xADD3E726;
 	config->selected_color = 0xADD3E740;
@@ -215,11 +211,8 @@ void config_init_defaults(struct vlmx_config *config) {
 	config->bar_height = 8;
 	config->bar_radius = 2;
 	config->bar_border_size = 1;
-	config->row_padding = (struct vlmx_directional){0, 0, 0, 0};
 	config->row_border_size = 1;
 	config->label_width = 15;
-	config->long_label_width = 0;
-	config->column_spacing = 0;
 	config->row_spacing = 2;
 	config->section_spacing = 10;
 	config->percent_suffix = strdup("");
@@ -245,7 +238,6 @@ void config_init_defaults(struct vlmx_config *config) {
 
 	config->output = strdup("");
 	config->layer = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
-	config->anchor = 0;
 }
 
 void config_finish(struct vlmx_config *config) {
@@ -260,6 +252,19 @@ void config_finish(struct vlmx_config *config) {
 	free(config->output);
 	memset(config, 0, sizeof(*config));
 }
+
+#define CONFIG_STRING_OPT(key, field) \
+	if (strcmp(name, key) == 0) return set_string(&config->field, value);
+#define CONFIG_BOOL_OPT(key, field) \
+	if (strcmp(name, key) == 0) return parse_bool(value, &config->field);
+#define CONFIG_INT_OPT(key, field, min, max) \
+	if (strcmp(name, key) == 0) \
+		return parse_int_ge(value, &config->field, min, max);
+#define CONFIG_COLOR_OPT(key, field) \
+	if (strcmp(name, key) == 0) return parse_color(value, &config->field);
+#define CONFIG_DIRECTIONAL_OPT(key, field) \
+	if (strcmp(name, key) == 0) \
+		return parse_directional(value, &config->field);
 
 bool config_apply_option(struct vlmx_config *config, const char *name,
 		const char *value) {
@@ -278,127 +283,83 @@ bool config_apply_option(struct vlmx_config *config, const char *name,
 		pango_font_description_free(config->font_desc);
 		config->font_desc = desc;
 		return true;
-	} else if (strcmp(name, "width") == 0) {
-		return parse_int_ge(value, &config->width, 0, 10000);
-	} else if (strcmp(name, "max-height") == 0) {
-		return parse_int_ge(value, &config->max_height, 0, 10000);
-	} else if (strcmp(name, "padding") == 0) {
-		return parse_directional(value, &config->padding);
-	} else if (strcmp(name, "margin") == 0) {
-		return parse_directional(value, &config->margin);
-	} else if (strcmp(name, "border-size") == 0) {
-		return parse_int_ge(value, &config->border_size, 0, 1000);
-	} else if (strcmp(name, "border-radius") == 0) {
-		return parse_directional(value, &config->border_radius);
-	} else if (strcmp(name, "background-color") == 0) {
-		return parse_color(value, &config->background_color);
-	} else if (strcmp(name, "border-color") == 0) {
-		return parse_color(value, &config->border_color);
-	} else if (strcmp(name, "text-color") == 0) {
-		return parse_color(value, &config->text_color);
-	} else if (strcmp(name, "row-background-color") == 0) {
-		return parse_color(value, &config->row_background_color);
-	} else if (strcmp(name, "row-text-color") == 0) {
+	}
+	CONFIG_INT_OPT("width", width, 0, 10000);
+	CONFIG_INT_OPT("max-height", max_height, 0, 10000);
+	CONFIG_DIRECTIONAL_OPT("padding", padding);
+	CONFIG_DIRECTIONAL_OPT("margin", margin);
+	CONFIG_INT_OPT("border-size", border_size, 0, 1000);
+	CONFIG_DIRECTIONAL_OPT("border-radius", border_radius);
+	CONFIG_COLOR_OPT("background-color", background_color);
+	CONFIG_COLOR_OPT("border-color", border_color);
+	CONFIG_COLOR_OPT("text-color", text_color);
+	CONFIG_COLOR_OPT("row-background-color", row_background_color);
+	if (strcmp(name, "row-text-color") == 0) {
 		if (!parse_color(value, &config->row_text_color)) {
 			return false;
 		}
 		config->row_text_color_set = true;
 		return true;
-	} else if (strcmp(name, "row-border-color") == 0) {
-		return parse_color(value, &config->row_border_color);
-	} else if (strcmp(name, "bar-fill-color") == 0) {
-		return parse_color(value, &config->bar_fill_color);
-	} else if (strcmp(name, "bar-empty-color") == 0) {
-		return parse_color(value, &config->bar_empty_color);
-	} else if (strcmp(name, "bar-border-color") == 0) {
-		return parse_color(value, &config->bar_border_color);
-	} else if (strcmp(name, "muted-color") == 0) {
-		return parse_color(value, &config->muted_color);
-	} else if (strcmp(name, "hover-color") == 0) {
-		return parse_color(value, &config->hover_color);
-	} else if (strcmp(name, "selected-color") == 0) {
-		return parse_color(value, &config->selected_color);
-	} else if (strcmp(name, "show-bar") == 0) {
-		return parse_bool(value, &config->show_bar);
-	} else if (strcmp(name, "show-media-controls") == 0) {
-		return parse_bool(value, &config->show_media_controls);
-	} else if (strcmp(name, "bar-width") == 0) {
-		return parse_int_ge(value, &config->bar_width, 1, 10000);
-	} else if (strcmp(name, "bar-height") == 0) {
-		return parse_int_ge(value, &config->bar_height, 1, 1000);
-	} else if (strcmp(name, "bar-radius") == 0) {
-		return parse_int_ge(value, &config->bar_radius, 0, 1000);
-	} else if (strcmp(name, "bar-border-size") == 0) {
-		return parse_int_ge(value, &config->bar_border_size, 0, 1000);
-	} else if (strcmp(name, "row-padding") == 0) {
-		return parse_directional(value, &config->row_padding);
-	} else if (strcmp(name, "row-border-size") == 0) {
-		return parse_int_ge(value, &config->row_border_size, 0, 1000);
-	} else if (strcmp(name, "label-width") == 0) {
-		return parse_int_ge(value, &config->label_width, 1, 100);
-	} else if (strcmp(name, "long-label-width") == 0 ||
-			strcmp(name, "active-label-width") == 0) {
-		return parse_int_ge(value, &config->long_label_width, 0, 100);
-	} else if (strcmp(name, "column-spacing") == 0) {
-		return parse_int_ge(value, &config->column_spacing, 0, 10000);
-	} else if (strcmp(name, "row-spacing") == 0) {
-		return parse_int_ge(value, &config->row_spacing, 0, 1000);
-	} else if (strcmp(name, "section-spacing") == 0) {
-		return parse_int_ge(value, &config->section_spacing, 0, 1000);
-	} else if (strcmp(name, "percent-suffix") == 0) {
-		return set_string(&config->percent_suffix, value);
-	} else if (strcmp(name, "mute-text") == 0) {
+	}
+	CONFIG_COLOR_OPT("row-border-color", row_border_color);
+	CONFIG_COLOR_OPT("bar-fill-color", bar_fill_color);
+	CONFIG_COLOR_OPT("bar-empty-color", bar_empty_color);
+	CONFIG_COLOR_OPT("bar-border-color", bar_border_color);
+	CONFIG_COLOR_OPT("muted-color", muted_color);
+	CONFIG_COLOR_OPT("hover-color", hover_color);
+	CONFIG_COLOR_OPT("selected-color", selected_color);
+	CONFIG_BOOL_OPT("show-bar", show_bar);
+	CONFIG_BOOL_OPT("show-media-controls", show_media_controls);
+	CONFIG_INT_OPT("bar-width", bar_width, 1, 10000);
+	CONFIG_INT_OPT("bar-height", bar_height, 1, 1000);
+	CONFIG_INT_OPT("bar-radius", bar_radius, 0, 1000);
+	CONFIG_INT_OPT("bar-border-size", bar_border_size, 0, 1000);
+	CONFIG_DIRECTIONAL_OPT("row-padding", row_padding);
+	CONFIG_INT_OPT("row-border-size", row_border_size, 0, 1000);
+	CONFIG_INT_OPT("label-width", label_width, 1, 100);
+	CONFIG_INT_OPT("long-label-width", long_label_width, 0, 100);
+	CONFIG_INT_OPT("active-label-width", long_label_width, 0, 100);
+	CONFIG_INT_OPT("column-spacing", column_spacing, 0, 10000);
+	CONFIG_INT_OPT("row-spacing", row_spacing, 0, 1000);
+	CONFIG_INT_OPT("section-spacing", section_spacing, 0, 1000);
+	CONFIG_STRING_OPT("percent-suffix", percent_suffix);
+	if (strcmp(name, "mute-text") == 0) {
 		return value[0] != '\0' && set_string(&config->mute_text, value);
-	} else if (strcmp(name, "sink-label") == 0) {
-		return set_string(&config->sink_label, value);
-	} else if (strcmp(name, "source-label") == 0) {
-		return set_string(&config->source_label, value);
-	} else if (strcmp(name, "volume-step") == 0) {
-		return parse_int_ge(value, &config->volume_step, 1, 100);
-	} else if (strcmp(name, "scroll-step") == 0) {
-		return parse_int_ge(value, &config->scroll_step, 1, 10000);
-	} else if (strcmp(name, "max-volume-sink") == 0) {
-		return parse_int_ge(value, &config->max_volume_sink, 1, 1000);
-	} else if (strcmp(name, "max-volume-streams") == 0) {
-		return parse_int_ge(value, &config->max_volume_streams, 1, 1000);
-	} else if (strcmp(name, "max-volume-source") == 0) {
-		return parse_int_ge(value, &config->max_volume_source, 1, 1000);
-	} else if (strcmp(name, "close-on-click-outside") == 0) {
-		return parse_bool(value, &config->close_on_click_outside);
-	} else if (strcmp(name, "show-sink") == 0) {
-		return parse_bool(value, &config->show_sink);
-	} else if (strcmp(name, "show-streams") == 0) {
-		return parse_bool(value, &config->show_streams);
-	} else if (strcmp(name, "group-streams") == 0) {
-		return parse_bool(value, &config->group_streams);
-	} else if (strcmp(name, "show-source") == 0) {
-		return parse_bool(value, &config->show_source);
-	} else if (strcmp(name, "show-source-streams") == 0) {
-		return parse_bool(value, &config->show_source_streams);
-	} else if (strcmp(name, "wheel-adjusts-volume") == 0) {
-		return parse_bool(value, &config->wheel_adjusts_volume);
-	} else if (strcmp(name, "stream-hold-ms") == 0) {
-		return parse_int_ge(value, &config->stream_hold_ms, 0, 60000);
-	} else if (strcmp(name, "output") == 0) {
-		return set_string(&config->output, value);
-	} else if (strcmp(name, "layer") == 0) {
-		if (strcmp(value, "background") == 0) {
-			config->layer = ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND;
-		} else if (strcmp(value, "bottom") == 0) {
-			config->layer = ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM;
-		} else if (strcmp(value, "top") == 0) {
-			config->layer = ZWLR_LAYER_SHELL_V1_LAYER_TOP;
-		} else if (strcmp(value, "overlay") == 0) {
-			config->layer = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
-		} else {
-			return false;
-		}
-		return true;
-	} else if (strcmp(name, "anchor") == 0) {
-		return parse_anchor(value, &config->anchor);
+	}
+	CONFIG_STRING_OPT("sink-label", sink_label);
+	CONFIG_STRING_OPT("source-label", source_label);
+	CONFIG_INT_OPT("volume-step", volume_step, 1, 100);
+	CONFIG_INT_OPT("scroll-step", scroll_step, 1, 10000);
+	CONFIG_INT_OPT("max-volume-sink", max_volume_sink, 1, 1000);
+	CONFIG_INT_OPT("max-volume-streams", max_volume_streams, 1, 1000);
+	CONFIG_INT_OPT("max-volume-source", max_volume_source, 1, 1000);
+	CONFIG_BOOL_OPT("close-on-click-outside", close_on_click_outside);
+	CONFIG_BOOL_OPT("show-sink", show_sink);
+	CONFIG_BOOL_OPT("show-streams", show_streams);
+	CONFIG_BOOL_OPT("group-streams", group_streams);
+	CONFIG_BOOL_OPT("show-source", show_source);
+	CONFIG_BOOL_OPT("show-source-streams", show_source_streams);
+	CONFIG_BOOL_OPT("wheel-adjusts-volume", wheel_adjusts_volume);
+	CONFIG_INT_OPT("stream-hold-ms", stream_hold_ms, 0, 60000);
+	CONFIG_STRING_OPT("output", output);
+	if (strcmp(name, "layer") == 0) {
+		return parse_named_value(value, layer_values,
+			sizeof(layer_values) / sizeof(layer_values[0]),
+			&config->layer);
+	}
+	if (strcmp(name, "anchor") == 0) {
+		return parse_named_value(value, anchor_values,
+			sizeof(anchor_values) / sizeof(anchor_values[0]),
+			&config->anchor);
 	}
 	return false;
 }
+
+#undef CONFIG_STRING_OPT
+#undef CONFIG_BOOL_OPT
+#undef CONFIG_INT_OPT
+#undef CONFIG_COLOR_OPT
+#undef CONFIG_DIRECTIONAL_OPT
 
 bool config_apply_overrides(struct vlmx_config *config,
 		const struct vlmx_config_override *overrides, size_t count) {
@@ -476,6 +437,9 @@ static void handle_include(struct vlmx_config *config, const char *base_file,
 static bool parse_file(struct vlmx_config *config, const char *path, int depth) {
 	FILE *file = fopen(path, "r");
 	if (file == NULL) {
+		if (depth == 0 && errno == ENOENT) {
+			return true;
+		}
 		fprintf(stderr, "vlmx: failed to read config '%s': %s\n", path,
 			strerror(errno));
 		return false;
@@ -517,16 +481,6 @@ bool config_load_file(struct vlmx_config *config, const char *path) {
 	if (path == NULL || path[0] == '\0') {
 		return true;
 	}
-	FILE *file = fopen(path, "r");
-	if (file == NULL) {
-		if (errno == ENOENT) {
-			return true;
-		}
-		fprintf(stderr, "vlmx: failed to read config '%s': %s\n", path,
-			strerror(errno));
-		return false;
-	}
-	fclose(file);
 	return parse_file(config, path, 0);
 }
 

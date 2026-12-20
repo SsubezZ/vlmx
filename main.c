@@ -88,11 +88,22 @@ static sigset_t control_signal_mask(void) {
 }
 
 static void block_control_signals(void) {
-	signal(SIGPIPE, SIG_IGN);
 	sigset_t mask = control_signal_mask();
 	if (sigprocmask(SIG_BLOCK, &mask, NULL) < 0) {
 		fprintf(stderr, "vlmx: sigprocmask: %s\n", strerror(errno));
 	}
+}
+
+static int add_pollfd(struct pollfd *fds, int *nfds, int fd) {
+	if (fd < 0) {
+		return -1;
+	}
+	int idx = (*nfds)++;
+	fds[idx] = (struct pollfd){
+		.fd = fd,
+		.events = POLLIN,
+	};
+	return idx;
 }
 
 static int run_mixer(const struct vlmx_config_override *overrides,
@@ -168,43 +179,14 @@ static int run_mixer(const struct vlmx_config_override *overrides,
 
 		struct pollfd fds[5];
 		int nfds = 0;
-		int signal_idx = -1, wayland_idx = -1;
-		int ipc_idx = -1, audio_idx = -1, media_idx = -1;
-		if (state.signal_fd >= 0) {
-			signal_idx = nfds;
-			fds[nfds++] = (struct pollfd){
-				.fd = state.signal_fd,
-				.events = POLLIN,
-			};
-		}
-		wayland_idx = nfds;
-		fds[nfds++] = (struct pollfd){
-			.fd = wl_display_get_fd(state.display),
-			.events = POLLIN,
-		};
-		if (state.ipc_fd >= 0) {
-			ipc_idx = nfds;
-			fds[nfds++] = (struct pollfd){
-				.fd = state.ipc_fd,
-				.events = POLLIN,
-			};
-		}
-		int audio_fd = audio_get_fd(state.audio);
-		if (audio_fd >= 0) {
-			audio_idx = nfds;
-			fds[nfds++] = (struct pollfd){
-				.fd = audio_fd,
-				.events = POLLIN,
-			};
-		}
-		int media_fd = media_get_fd(state.media);
-		if (media_fd >= 0) {
-			media_idx = nfds;
-			fds[nfds++] = (struct pollfd){
-				.fd = media_fd,
-				.events = POLLIN,
-			};
-		}
+		int signal_idx = add_pollfd(fds, &nfds, state.signal_fd);
+		int wayland_idx = add_pollfd(fds, &nfds,
+			wl_display_get_fd(state.display));
+		int ipc_idx = add_pollfd(fds, &nfds, state.ipc_fd);
+		int audio_idx = add_pollfd(fds, &nfds,
+			audio_get_fd(state.audio));
+		int media_idx = add_pollfd(fds, &nfds,
+			media_get_fd(state.media));
 
 		int ret = poll(fds, (nfds_t)nfds, timeout);
 		if (ret < 0) {
@@ -324,27 +306,24 @@ static int parse_options(int argc, char **argv,
 	size_t capacity = 0;
 	struct vlmx_config validator;
 	config_init_defaults(&validator);
+	int status = -1;
 
 	for (int i = 1; i < argc; i++) {
 		const char *arg = argv[i];
 		if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
 			usage(stdout);
-			config_finish(&validator);
-			free_overrides(overrides, count);
-			return 1;
+			status = 1;
+			goto done;
 		}
 		if (strcmp(arg, "-v") == 0 || strcmp(arg, "--version") == 0) {
 			printf("vlmx %s\n", VLMX_VERSION);
-			config_finish(&validator);
-			free_overrides(overrides, count);
-			return 1;
+			status = 1;
+			goto done;
 		}
 		if (arg[0] != '-' || arg[1] != '-' || arg[2] == '\0') {
 			fprintf(stderr, "vlmx: unknown argument '%s'\n", arg);
 			usage(stderr);
-			config_finish(&validator);
-			free_overrides(overrides, count);
-			return -1;
+			goto done;
 		}
 
 		const char *name_start = arg + 2;
@@ -360,27 +339,21 @@ static int parse_options(int argc, char **argv,
 					"vlmx: option '--%s' requires a value\n",
 					name_start);
 				usage(stderr);
-				config_finish(&validator);
-				free_overrides(overrides, count);
-				return -1;
+				goto done;
 			}
 			name = strdup(name_start);
 			value = argv[++i];
 		}
 		if (name == NULL) {
 			fprintf(stderr, "vlmx: out of memory\n");
-			config_finish(&validator);
-			free_overrides(overrides, count);
-			return -1;
+			goto done;
 		}
 		if (!config_apply_option(&validator, name, value)) {
 			fprintf(stderr, "vlmx: invalid option '--%s=%s'\n",
 				name, value);
 			usage(stderr);
 			free(name);
-			config_finish(&validator);
-			free_overrides(overrides, count);
-			return -1;
+			goto done;
 		}
 		char *value_copy = strdup(value);
 		if (value_copy == NULL ||
@@ -389,15 +362,18 @@ static int parse_options(int argc, char **argv,
 			fprintf(stderr, "vlmx: out of memory\n");
 			free(name);
 			free(value_copy);
-			config_finish(&validator);
-			free_overrides(overrides, count);
-			return -1;
+			goto done;
 		}
 	}
-	config_finish(&validator);
 	*out_overrides = overrides;
 	*out_count = count;
-	return 0;
+	status = 0;
+done:
+	config_finish(&validator);
+	if (status != 0) {
+		free_overrides(overrides, count);
+	}
+	return status;
 }
 
 int main(int argc, char **argv) {

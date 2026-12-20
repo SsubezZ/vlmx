@@ -48,12 +48,12 @@ static inline bool vlmx_key_eq(struct vlmx_key a, struct vlmx_key b) {
 	return a.valid && b.valid && a.kind == b.kind && a.index == b.index;
 }
 
-static inline struct vlmx_key vlmx_key_none(void) {
-	return (struct vlmx_key){0};
+static inline bool vlmx_key_same(struct vlmx_key a, struct vlmx_key b) {
+	return a.valid == b.valid && (!a.valid || vlmx_key_eq(a, b));
 }
 
-static inline bool vlmx_key_is_interactive(struct vlmx_key key) {
-	return key.valid && key.kind != VL_ROW_MESSAGE;
+static inline struct vlmx_key vlmx_key_none(void) {
+	return (struct vlmx_key){0};
 }
 
 struct vlmx_directional {

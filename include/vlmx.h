@@ -63,8 +63,6 @@ struct vlmx_output {
 
 	char *name;
 	int32_t scale;
-	int32_t width;
-	int32_t height;
 };
 
 struct vlmx_seat {
@@ -115,6 +113,11 @@ struct vlmx_row {
 	struct vlmx_rect media_buttons[VL_MEDIA_BUTTON_COUNT];
 };
 
+static inline struct vlmx_key vlmx_row_key(const struct vlmx_row *row) {
+	return (struct vlmx_key){.kind = row->kind, .index = row->index,
+		.valid = true};
+}
+
 struct vlmx_group_id {
 	char identity[VL_MAX_NAME * 2];
 	uint32_t id;
@@ -149,8 +152,6 @@ struct vlmx_layout {
 	int line_h;
 	int content_h;
 	int scroll_max;
-	int natural_width;
-	int natural_height;
 	double cell_w;
 	double label_col_w;
 	double bar_w;
@@ -190,7 +191,6 @@ struct vlmx_state {
 
 	struct vlmx_row *rows;
 	size_t row_count;
-	size_t row_capacity;
 
 	struct vlmx_group_id *group_ids;
 	size_t group_id_count;
@@ -278,12 +278,15 @@ void surface_create_backdrop(struct vlmx_state *state);
 void surface_destroy(struct vlmx_surface *surface);
 void surface_mark_dirty(struct vlmx_surface *surface);
 void surface_send_frame(struct vlmx_surface *surface);
+int surface_scale(struct vlmx_surface *surface);
 struct vlmx_output *wayland_configured_output(struct vlmx_state *state);
 
 // render.c
 void measure_panel(struct vlmx_state *state, int *width, int *height);
+void panel_required_size(struct vlmx_state *state, int *width, int *height);
 void layout_rows(struct vlmx_state *state, PangoContext *pango,
 	int width, int height);
+void ensure_panel_layout(struct vlmx_state *state);
 void configure_text(cairo_t *cairo, PangoContext *pango);
 void render_panel(struct vlmx_surface *surface);
 void render_backdrop(struct vlmx_surface *surface);
@@ -311,7 +314,7 @@ struct vlmx_media *media_create(void);
 void media_destroy(struct vlmx_media *media);
 int media_get_fd(struct vlmx_media *media);
 void media_handle_wakeup(struct vlmx_media *media);
-bool media_target_status(struct vlmx_media *media,
+void media_target_status(struct vlmx_media *media,
 	const struct vlmx_media_target *target, bool *has_player, bool *playing);
 void media_target_command(struct vlmx_media *media,
 	const struct vlmx_media_target *target, enum vlmx_media_command command);
