@@ -806,12 +806,14 @@ static bool prefer_initial_selection(struct vlmx_state *state) {
 		return false;
 	}
 	bool changed = false;
+	bool hover_was_selection = !state->hovered.valid ||
+		vlmx_key_eq(state->hovered, state->selected);
 	if (state->selected.valid != chosen.valid ||
 			(chosen.valid && !vlmx_key_eq(state->selected, chosen))) {
 		state->selected = chosen;
 		changed = true;
 	}
-	if (!state->hovered.valid) {
+	if (hover_was_selection) {
 		state->hovered = chosen;
 	}
 	return changed;

@@ -522,7 +522,7 @@ static bool key_same(struct vlmx_key a, struct vlmx_key b) {
 	return a.kind == b.kind && a.index == b.index;
 }
 
-static void update_hover(struct vlmx_seat *seat) {
+static void update_hover(struct vlmx_seat *seat, bool apply_hover) {
 	struct vlmx_state *state = seat->state;
 	struct vlmx_key new_hover = vlmx_key_none();
 	struct vlmx_key new_media_hover = vlmx_key_none();
@@ -547,19 +547,21 @@ static void update_hover(struct vlmx_seat *seat) {
 			}
 		}
 	}
-	bool dirty = false;
-	if (new_media_button != state->media_hovered_button ||
-			!key_same(new_media_hover, state->media_hovered)) {
-		state->media_hovered = new_media_hover;
-		state->media_hovered_button = new_media_button;
-		dirty = true;
-	}
-	if (!key_same(new_hover, state->hovered)) {
-		state->hovered = new_hover;
-		dirty = true;
-	}
-	if (dirty) {
-		state_mark_panel_dirty(state);
+	if (apply_hover) {
+		bool dirty = false;
+		if (new_media_button != state->media_hovered_button ||
+				!key_same(new_media_hover, state->media_hovered)) {
+			state->media_hovered = new_media_hover;
+			state->media_hovered_button = new_media_button;
+			dirty = true;
+		}
+		if (!key_same(new_hover, state->hovered)) {
+			state->hovered = new_hover;
+			dirty = true;
+		}
+		if (dirty) {
+			state_mark_panel_dirty(state);
+		}
 	}
 	set_cursor_shape(seat, seat->pointer.serial, pointer_cursor);
 }
@@ -602,7 +604,7 @@ static void pointer_handle_enter(void *data, struct wl_pointer *wl_pointer,
 	seat->pointer.serial = serial;
 	seat->pointer.surface = surface_from_wl(seat->state, wl_surface);
 	seat->pointer.cursor_set = false;
-	update_hover(seat);
+	update_hover(seat, false);
 }
 
 static void pointer_handle_leave(void *data, struct wl_pointer *wl_pointer,
@@ -638,7 +640,7 @@ static void pointer_handle_motion(void *data, struct wl_pointer *wl_pointer,
 		set_cursor_shape(seat, seat->pointer.serial, true);
 		return;
 	}
-	update_hover(seat);
+	update_hover(seat, true);
 }
 
 static void pointer_handle_button(void *data, struct wl_pointer *wl_pointer,
@@ -726,13 +728,13 @@ static void pointer_handle_button(void *data, struct wl_pointer *wl_pointer,
 					(enum vlmx_media_button)pressed_button);
 			}
 			state_mark_panel_dirty(state);
-			update_hover(seat);
+			update_hover(seat, true);
 			return;
 		}
 		if (state->dragging) {
 			state->dragging = false;
 			state->drag_key = vlmx_key_none();
-			update_hover(seat);
+			update_hover(seat, true);
 		} else if (state->press_mute_key.valid) {
 			struct vlmx_key key = state->press_mute_key;
 			state->press_mute_key = vlmx_key_none();
@@ -760,7 +762,7 @@ static void pointer_handle_button(void *data, struct wl_pointer *wl_pointer,
 			state_request_exit(state);
 			return;
 		}
-		update_hover(seat);
+		update_hover(seat, true);
 	}
 }
 
