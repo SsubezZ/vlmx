@@ -64,7 +64,9 @@ show-sink=1
 show-streams=1
 # Group an application's playback streams under one parent row. The parent
 # sets all child volumes and carries the media controls; children stay
-# individually adjustable.
+# individually adjustable. Also draw the default sink row with its playback
+# streams, and the default source row with its recording streams, inside
+# shared outer borders while keeping device and stream volumes independent.
 group-streams=1
 # Keep a stream row briefly after it disappears (for example a browser
 # recreating its stream on resume) so the panel does not jump or resize.

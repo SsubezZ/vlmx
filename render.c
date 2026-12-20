@@ -380,8 +380,17 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 		row->label_prefix_w = 0;
 		row->label_suffix_w = 0;
 		row->label_indent = 0;
+		int indent_levels = 0;
+		if (row->container_id != 0 && row->kind != VL_ROW_SINK &&
+				row->kind != VL_ROW_SOURCE) {
+			indent_levels++;
+		}
 		if (row->kind == VL_ROW_STREAM && row->group_id != 0) {
-			row->label_indent = (int)(layout.cell_w * 2.0 + 0.5);
+			indent_levels++;
+		}
+		if (indent_levels > 0) {
+			row->label_indent =
+				(int)(layout.cell_w * 2.0 * indent_levels + 0.5);
 		}
 		static const char label_sep[] = " \xE2\x80\x94 ";
 		const char *sep = strstr(row->label, label_sep);
@@ -689,21 +698,30 @@ static void draw_row_media_controls(cairo_t *cairo,
 	}
 }
 
+static uint32_t border_group_id(const struct vlmx_row *row, bool outer) {
+	return outer ? row->container_id : row->group_id;
+}
+
 static void draw_group_containers(cairo_t *cairo,
-		struct vlmx_state *state, bool borders) {
+		struct vlmx_state *state, bool borders, bool outer) {
 	struct vlmx_layout *layout = &state->layout;
 	struct vlmx_config *config = &state->config;
 	for (size_t i = 0; i < state->row_count; i++) {
-		uint32_t group_id = state->rows[i].group_id;
+		uint32_t group_id = border_group_id(&state->rows[i], outer);
 		if (group_id == 0) {
 			continue;
 		}
-		if (i > 0 && state->rows[i - 1].group_id == group_id) {
+		if (!outer && !borders && state->rows[i].container_id != 0) {
+			continue;
+		}
+		if (i > 0 && border_group_id(&state->rows[i - 1], outer) ==
+				group_id) {
 			continue;
 		}
 		size_t last = i;
 		while (last + 1 < state->row_count &&
-				state->rows[last + 1].group_id == group_id) {
+				border_group_id(&state->rows[last + 1], outer) ==
+				group_id) {
 			last++;
 		}
 		double top = layout->inner_y + state->rows[i].y -
@@ -853,7 +871,8 @@ void render_panel(struct vlmx_surface *surface) {
 		layout->inner_w, layout->inner_h);
 	cairo_clip(cairo);
 
-	draw_group_containers(cairo, state, false);
+	draw_group_containers(cairo, state, false, true);
+	draw_group_containers(cairo, state, false, false);
 
 	// Draw highlights first so text sits on top of them.
 	for (size_t i = 0; i < state->row_count; i++) {
@@ -866,7 +885,7 @@ void render_panel(struct vlmx_surface *surface) {
 		if (y + row_h < view_top || y > view_bottom) {
 			continue;
 		}
-		bool grouped = row->group_id != 0;
+		bool grouped = row->group_id != 0 || row->container_id != 0;
 		if (!grouped && (config->row_background_color & 0xFF) != 0) {
 			fill_rounded_uniform(cairo, layout->inner_x, y,
 				layout->inner_w, row_h, ROW_RADIUS,
@@ -890,7 +909,8 @@ void render_panel(struct vlmx_surface *surface) {
 		}
 	}
 
-	draw_group_containers(cairo, state, true);
+	draw_group_containers(cairo, state, true, true);
+	draw_group_containers(cairo, state, true, false);
 
 	for (size_t i = 0; i < state->row_count; i++) {
 		struct vlmx_row *row = &state->rows[i];

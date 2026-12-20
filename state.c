@@ -245,6 +245,7 @@ static bool rows_equal(const struct vlmx_row *a, size_t a_count,
 	for (size_t i = 0; i < a_count; i++) {
 		if (a[i].kind != b[i].kind || a[i].index != b[i].index ||
 				a[i].group_id != b[i].group_id ||
+				a[i].container_id != b[i].container_id ||
 				a[i].child_count != b[i].child_count ||
 				a[i].media_controls != b[i].media_controls ||
 				a[i].held != b[i].held ||
@@ -994,10 +995,17 @@ bool state_sync_rows(struct vlmx_state *state) {
 	size_t new_count = 0;
 	size_t new_cap = 0;
 
+	uint32_t sink_group = 0;
+	if (state->config.group_streams && state->config.show_sink &&
+			snapshot.sink.present && state->config.show_streams &&
+			view.stream_count > 0) {
+		sink_group = stream_group_id(state, "device:sink");
+	}
 	if (state->config.show_sink && snapshot.sink.present) {
 		struct vlmx_row row = {
 			.kind = VL_ROW_SINK,
 			.index = snapshot.sink.index,
+			.container_id = sink_group,
 			.volume = snapshot.sink.volume,
 			.mute = snapshot.sink.mute,
 		};
@@ -1005,12 +1013,27 @@ bool state_sync_rows(struct vlmx_state *state) {
 			state->config.sink_label);
 		append_row(state, &new_rows, &new_count, &new_cap, row);
 	}
+	size_t stream_start = new_count;
 	append_stream_rows(state, &view, &new_rows, &new_count,
 		&new_cap);
+	if (sink_group != 0) {
+		for (size_t i = stream_start; i < new_count; i++) {
+			new_rows[i].container_id = sink_group;
+		}
+	}
+
+	uint32_t source_group = 0;
+	if (state->config.group_streams && state->config.show_source &&
+			snapshot.source.present &&
+			state->config.show_source_streams &&
+			snapshot.source_stream_count > 0) {
+		source_group = stream_group_id(state, "device:source");
+	}
 	if (state->config.show_source && snapshot.source.present) {
 		struct vlmx_row row = {
 			.kind = VL_ROW_SOURCE,
 			.index = snapshot.source.index,
+			.container_id = source_group,
 			.volume = snapshot.source.volume,
 			.mute = snapshot.source.mute,
 		};
@@ -1023,6 +1046,7 @@ bool state_sync_rows(struct vlmx_state *state) {
 			struct vlmx_row row = {
 				.kind = VL_ROW_SOURCE_STREAM,
 				.index = snapshot.source_streams[i].index,
+				.container_id = source_group,
 				.media_target = snapshot.source_streams[i].media_target,
 				.volume = snapshot.source_streams[i].volume,
 				.mute = snapshot.source_streams[i].mute,
