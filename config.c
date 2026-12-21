@@ -213,6 +213,7 @@ void config_init_defaults(struct vlmx_config *config) {
 	config->bar_border_size = 1;
 	config->row_border_size = 1;
 	config->label_width = 15;
+	config->auto_label_width = false;
 	config->row_spacing = 2;
 	config->section_spacing = 10;
 	config->percent_suffix = strdup("");
@@ -318,6 +319,7 @@ bool config_apply_option(struct vlmx_config *config, const char *name,
 	CONFIG_INT_OPT("row-border-size", row_border_size, 0, 1000);
 	CONFIG_INT_OPT("label-width", label_width, 1, 100);
 	CONFIG_INT_OPT("long-label-width", long_label_width, 0, 100);
+	CONFIG_BOOL_OPT("auto-label-width", auto_label_width);
 	CONFIG_INT_OPT("active-label-width", long_label_width, 0, 100);
 	CONFIG_INT_OPT("column-spacing", column_spacing, 0, 10000);
 	CONFIG_INT_OPT("row-spacing", row_spacing, 0, 1000);

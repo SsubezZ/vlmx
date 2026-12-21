@@ -201,6 +201,33 @@ static bool row_media_visible(const struct vlmx_state *state,
 		vlmx_key_eq(key, state->selected);
 }
 
+static int row_indent_levels(const struct vlmx_row *row) {
+	int levels = 0;
+	if (row->container_id != 0 && row->kind != VL_ROW_SINK &&
+			row->kind != VL_ROW_SOURCE) {
+		levels++;
+	}
+	if (row->kind == VL_ROW_STREAM && row->group_id != 0) {
+		levels++;
+	}
+	return levels;
+}
+
+static double auto_label_col_w(struct vlmx_state *state, PangoContext *pango,
+		double cell_w, double fallback) {
+	double widest = 0;
+	for (size_t i = 0; i < state->row_count; i++) {
+		struct vlmx_row *row = &state->rows[i];
+		double label_w = measure_text_width(pango, state->config.font_desc,
+			row->label);
+		label_w += cell_w * 2.0 * row_indent_levels(row);
+		if (label_w > widest) {
+			widest = label_w;
+		}
+	}
+	return widest > 0 ? ceil(widest) : fallback;
+}
+
 static bool state_uses_long_label_width(struct vlmx_state *state,
 		PangoContext *pango, double normal_col_w) {
 	struct vlmx_config *config = &state->config;
@@ -271,12 +298,17 @@ static void base_metrics(struct vlmx_state *state, PangoContext *pango,
 	out->cell_w = cell_w;
 	out->line_h = line_h;
 	double normal_label_col_w = ceil(cell_w * config->label_width);
-	int label_width = config->label_width;
-	if (state_uses_long_label_width(state, pango,
-			normal_label_col_w)) {
-		label_width = config->long_label_width;
+	if (config->auto_label_width) {
+		out->label_col_w = auto_label_col_w(state, pango, cell_w,
+			normal_label_col_w);
+	} else {
+		int label_width = config->label_width;
+		if (state_uses_long_label_width(state, pango,
+				normal_label_col_w)) {
+			label_width = config->long_label_width;
+		}
+		out->label_col_w = ceil(cell_w * label_width);
 	}
-	out->label_col_w = ceil(cell_w * label_width);
 	out->bar_w = config->show_bar ?
 		config->bar_width + 2 * border_n : 0;
 	out->percent_col_w = percent_col_w;
@@ -381,14 +413,7 @@ void layout_rows(struct vlmx_state *state, PangoContext *pango, int width,
 		row->label_suffix_w = 0;
 		row->label_indent = 0;
 		row->label_avail_w = layout.label_col_w;
-		int indent_levels = 0;
-		if (row->container_id != 0 && row->kind != VL_ROW_SINK &&
-				row->kind != VL_ROW_SOURCE) {
-			indent_levels++;
-		}
-		if (row->kind == VL_ROW_STREAM && row->group_id != 0) {
-			indent_levels++;
-		}
+		int indent_levels = row_indent_levels(row);
 		if (indent_levels > 0) {
 			row->label_indent =
 				(int)(layout.cell_w * 2.0 * indent_levels + 0.5);
