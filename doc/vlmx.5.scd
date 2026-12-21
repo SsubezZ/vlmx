@@ -134,7 +134,8 @@ Command-line overrides are applied after the file and remain active when
 	*row-background-color*, *row-border-color*, *row-border-size*,
 	*row-text-color*/*text-color*, *hover-color* and *selected-color*,
 	and use the muted color while no matching player is available. The bar
-	shrinks to make room for the buttons.
+	shrinks to make room for the buttons; when *show-bar* is disabled, the
+	label column shrinks instead.
 
 	Default: 1
 
