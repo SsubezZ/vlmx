@@ -557,14 +557,15 @@ static void draw_label(cairo_t *cairo, PangoContext *pango,
 
 static void draw_percent(cairo_t *cairo, PangoContext *pango,
 		struct vlmx_config *config, const char *text, double column_x,
-		double y, double row_h, uint32_t color) {
+		double column_w, double y, double row_h, uint32_t color) {
 	PangoLayout *layout = pango_layout_new(pango);
 	pango_layout_set_font_description(layout, config->font_desc);
 	pango_layout_set_text(layout, text, -1);
-	int text_h = 0;
-	pango_layout_get_pixel_size(layout, NULL, &text_h);
+	int text_w = 0, text_h = 0;
+	pango_layout_get_pixel_size(layout, &text_w, &text_h);
 	set_source_color(cairo, color);
-	cairo_move_to(cairo, floor(column_x + 0.5),
+	double x = column_x + column_w - text_w;
+	cairo_move_to(cairo, floor(x + 0.5),
 		floor(y + (row_h - text_h) / 2.0 + 0.5));
 	pango_cairo_show_layout(cairo, layout);
 	g_object_unref(layout);
@@ -999,7 +1000,7 @@ void render_panel(struct vlmx_surface *surface) {
 				config->percent_suffix);
 		}
 		draw_percent(cairo, pango, config, percent, row->percent_x,
-			content_y, layout->line_h, text_color);
+			row->percent_w, content_y, layout->line_h, text_color);
 		if (row_media_visible(state, row) && !held) {
 			bool has_player = false;
 			bool playing = false;
