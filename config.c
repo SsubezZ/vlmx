@@ -236,6 +236,7 @@ void config_init_defaults(struct vlmx_config *config) {
 	config->show_source_streams = true;
 	config->wheel_adjusts_volume = true;
 	config->stream_hold_ms = 1500;
+	config->timeout_ms = 0;
 
 	config->output = strdup("");
 	config->layer = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
@@ -343,6 +344,7 @@ bool config_apply_option(struct vlmx_config *config, const char *name,
 	CONFIG_BOOL_OPT("show-source-streams", show_source_streams);
 	CONFIG_BOOL_OPT("wheel-adjusts-volume", wheel_adjusts_volume);
 	CONFIG_INT_OPT("stream-hold-ms", stream_hold_ms, 0, 60000);
+	CONFIG_INT_OPT("timeout", timeout_ms, 0, 100000);
 	CONFIG_STRING_OPT("output", output);
 	if (strcmp(name, "layer") == 0) {
 		return parse_named_value(value, layer_values,

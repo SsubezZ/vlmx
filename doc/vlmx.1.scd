@@ -20,8 +20,9 @@ for MPRIS players.
 layer surface; running *vlmx* again while it is open sends a close request to
 the running instance over its Unix socket and exits. The mixer process exits
 when the overlay is dismissed with Escape, by clicking the backdrop, when the
-compositor closes the layer surface, or when it receives *SIGINT*,
-*SIGTERM*, or *SIGQUIT*.
+compositor closes the layer surface, when the inactivity timeout configured by
+*timeout* in *vlmx*(5) elapses, or when it receives *SIGINT*, *SIGTERM*, or
+*SIGQUIT*.
 
 # OPTIONS
 

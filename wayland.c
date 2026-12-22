@@ -564,6 +564,9 @@ static void pointer_handle_enter(void *data, struct wl_pointer *wl_pointer,
 	seat->pointer.serial = serial;
 	seat->pointer.surface = surface_from_wl(seat->state, wl_surface);
 	seat->pointer.cursor_set = false;
+	if (seat->state->visible) {
+		state_timeout_reset(seat->state);
+	}
 	update_hover(seat, false);
 }
 
@@ -595,6 +598,9 @@ static void pointer_handle_motion(void *data, struct wl_pointer *wl_pointer,
 	struct vlmx_state *state = seat->state;
 	seat->pointer.x = wl_fixed_to_int(surface_x);
 	seat->pointer.y = wl_fixed_to_int(surface_y);
+	if (state->visible) {
+		state_timeout_reset(state);
+	}
 	if (state->dragging && seat->pointer.surface == state->panel) {
 		apply_drag(state, seat);
 		set_cursor_shape(seat, seat->pointer.serial, true);
@@ -612,6 +618,7 @@ static void pointer_handle_button(void *data, struct wl_pointer *wl_pointer,
 	if (!state->visible) {
 		return;
 	}
+	state_timeout_reset(state);
 
 	if (button_state == WL_POINTER_BUTTON_STATE_PRESSED) {
 		if (seat->pointer.surface == state->panel &&
@@ -730,7 +737,11 @@ static void pointer_handle_axis(void *data, struct wl_pointer *wl_pointer,
 		uint32_t time, uint32_t axis, wl_fixed_t value) {
 	struct vlmx_seat *seat = data;
 	struct vlmx_state *state = seat->state;
-	if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL || !state->visible ||
+	if (!state->visible) {
+		return;
+	}
+	state_timeout_reset(state);
+	if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL ||
 			seat->pointer.surface != state->panel ||
 			state->panel == NULL || !state->panel->configured) {
 		return;

@@ -241,6 +241,7 @@ struct vlmx_state {
 	int label_scroll_dir;
 	int label_scroll_hold;
 	uint64_t label_scroll_next_ms;
+	uint64_t timeout_deadline_ms;
 
 	struct vlmx_layout layout;
 };
@@ -257,6 +258,7 @@ void state_reload_config(struct vlmx_state *state);
 void state_handle_key(struct vlmx_state *state, uint32_t key, bool pressed,
 	bool shift);
 void state_set_repeat_info(struct vlmx_state *state, int rate, int delay);
+void state_timeout_reset(struct vlmx_state *state);
 void state_repeat_stop(struct vlmx_state *state);
 void state_set_row_volume(struct vlmx_state *state, size_t row_idx, int volume);
 void state_adjust_row_volume(struct vlmx_state *state, size_t row_idx, int delta);
