@@ -104,7 +104,7 @@ bool ipc_init(struct vlmx_state *state) {
 		}
 	}
 	chmod(ipc_socket_path(), 0600);
-	if (listen(fd, 16) < 0) {
+	if (listen(fd, 128) < 0) {
 		fprintf(stderr, "vlmx: listen: %s\n", strerror(errno));
 		close(fd);
 		unlink(ipc_socket_path());
@@ -163,21 +163,250 @@ static size_t read_line(int fd, char *buffer, size_t size) {
 	return used;
 }
 
+static bool uri_unreserved(unsigned char c) {
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+		(c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' ||
+		c == '~';
+}
+
+static char *percent_encode(const char *value) {
+	static const char hex[] = "0123456789ABCDEF";
+	size_t len = 0;
+	for (const unsigned char *p = (const unsigned char *)value;
+			*p != '\0'; p++) {
+		len += uri_unreserved(*p) ? 1 : 3;
+	}
+	char *out = malloc(len + 1);
+	if (out == NULL) {
+		return NULL;
+	}
+	char *dst = out;
+	for (const unsigned char *p = (const unsigned char *)value;
+			*p != '\0'; p++) {
+		if (uri_unreserved(*p)) {
+			*dst++ = (char)*p;
+		} else {
+			*dst++ = '%';
+			*dst++ = hex[*p >> 4];
+			*dst++ = hex[*p & 0x0F];
+		}
+	}
+	*dst = '\0';
+	return out;
+}
+
+static int hex_digit(char c) {
+	if (c >= '0' && c <= '9') {
+		return c - '0';
+	}
+	if (c >= 'a' && c <= 'f') {
+		return c - 'a' + 10;
+	}
+	if (c >= 'A' && c <= 'F') {
+		return c - 'A' + 10;
+	}
+	return -1;
+}
+
+static char *percent_decode(const char *value) {
+	size_t len = strlen(value);
+	char *out = malloc(len + 1);
+	if (out == NULL) {
+		return NULL;
+	}
+	char *dst = out;
+	for (size_t i = 0; i < len; i++) {
+		if (value[i] == '%') {
+			if (i + 2 >= len) {
+				free(out);
+				return NULL;
+			}
+			int hi = hex_digit(value[i + 1]);
+			int lo = hex_digit(value[i + 2]);
+			if (hi < 0 || lo < 0) {
+				free(out);
+				return NULL;
+			}
+			*dst++ = (char)((hi << 4) | lo);
+			i += 2;
+		} else {
+			*dst++ = value[i];
+		}
+	}
+	*dst = '\0';
+	return out;
+}
+
+static bool parse_vlmx2_request(char *line, struct vlmx_command *parsed,
+		struct vlmx_config_override **out_overrides,
+		size_t *out_override_count) {
+	*out_overrides = NULL;
+	*out_override_count = 0;
+	char *save = NULL;
+	char *count_token = strtok_r(line, " \t\r\n", &save);
+	if (count_token == NULL) {
+		return false;
+	}
+	errno = 0;
+	char *end = NULL;
+	unsigned long override_count = strtoul(count_token, &end, 10);
+	if (errno != 0 || end == count_token || *end != '\0' ||
+			override_count > 128) {
+		return false;
+	}
+
+	char **tokens = NULL;
+	size_t token_count = 0;
+	size_t token_capacity = 0;
+	bool ok = false;
+	for (;;) {
+		char *token = strtok_r(NULL, " \t\r\n", &save);
+		if (token == NULL) {
+			break;
+		}
+		if (token_count == token_capacity) {
+			size_t new_capacity = token_capacity == 0 ? 16 :
+				token_capacity * 2;
+			char **grown = realloc(tokens,
+				new_capacity * sizeof(*grown));
+			if (grown == NULL) {
+				goto done;
+			}
+			tokens = grown;
+			token_capacity = new_capacity;
+		}
+		tokens[token_count++] = token;
+	}
+	if (token_count < override_count) {
+		goto done;
+	}
+	size_t command_token_count = token_count - override_count;
+	if (command_token_count == 0) {
+		goto done;
+	}
+	char command_line[512];
+	size_t command_len = 0;
+	for (size_t i = 0; i < command_token_count; i++) {
+		if (i > 0) {
+			if (command_len + 1 >= sizeof(command_line)) {
+				goto done;
+			}
+			command_line[command_len++] = ' ';
+		}
+		size_t token_len = strlen(tokens[i]);
+		if (command_len + token_len >= sizeof(command_line)) {
+			goto done;
+		}
+		memcpy(command_line + command_len, tokens[i], token_len);
+		command_len += token_len;
+	}
+	command_line[command_len] = '\0';
+	if (!vlmx_command_parse_line(command_line, parsed)) {
+		goto done;
+	}
+
+	struct vlmx_config_override *overrides = NULL;
+	if (override_count > 0) {
+		overrides = calloc(override_count, sizeof(*overrides));
+		if (overrides == NULL) {
+			goto done;
+		}
+	}
+	size_t parsed_count = 0;
+	for (size_t i = 0; i < override_count; i++) {
+		char *token = tokens[command_token_count + i];
+		char *eq = strchr(token, '=');
+		if (eq == NULL || eq == token) {
+			goto fail_overrides;
+		}
+		*eq = '\0';
+		char *name = percent_decode(token);
+		char *value = percent_decode(eq + 1);
+		if (name == NULL || value == NULL) {
+			free(name);
+			free(value);
+			goto fail_overrides;
+		}
+		overrides[i].name = name;
+		overrides[i].value = value;
+		parsed_count++;
+	}
+	*out_overrides = overrides;
+	*out_override_count = parsed_count;
+	ok = true;
+	goto done;
+
+fail_overrides:
+	if (overrides != NULL) {
+		for (size_t i = 0; i < parsed_count; i++) {
+			free(overrides[i].name);
+			free(overrides[i].value);
+		}
+		free(overrides);
+	}
+done:
+	free(tokens);
+	return ok;
+}
+
+static void free_ipc_overrides(struct vlmx_config_override *overrides,
+		size_t count) {
+	if (overrides == NULL) {
+		return;
+	}
+	for (size_t i = 0; i < count; i++) {
+		free(overrides[i].name);
+		free(overrides[i].value);
+	}
+	free(overrides);
+}
+
 static void handle_client(struct vlmx_state *state, int client_fd) {
 	struct timeval timeout = {.tv_sec = 0, .tv_usec = 200000};
 	setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout,
 		sizeof(timeout));
-	char buffer[512];
+	char buffer[16384];
 	read_line(client_fd, buffer, sizeof(buffer));
 	char *newline = strchr(buffer, '\n');
 	if (newline != NULL) {
 		*newline = '\0';
 	}
-	const char *command = trim_in_place(buffer);
 	const char *reply = "error unknown command\n";
-	if (strcmp(command, "toggle") == 0 || strcmp(command, "close") == 0) {
-		state_request_exit(state);
-		reply = "ok\n";
+	if (strncmp(buffer, "VLMX2 ", 6) == 0) {
+		struct vlmx_command parsed;
+		struct vlmx_config_override *overrides = NULL;
+		size_t override_count = 0;
+		if (parse_vlmx2_request(buffer + 6, &parsed, &overrides,
+				&override_count)) {
+			bool ok = state_apply_config_overrides(state,
+				overrides, override_count);
+			if (ok && vlmx_command_apply(state, &parsed)) {
+				state_timeout_reset(state);
+				reply = "ok\n";
+			} else if (!ok) {
+				reply = "error config\n";
+			} else {
+				reply = "error failed\n";
+			}
+			free_ipc_overrides(overrides, override_count);
+		}
+	} else {
+		const char *command = trim_in_place(buffer);
+		if (strcmp(command, "toggle") == 0 ||
+				strcmp(command, "close") == 0) {
+			state_request_exit(state);
+			reply = "ok\n";
+		} else {
+			struct vlmx_command parsed;
+			if (vlmx_command_parse_line(command, &parsed)) {
+				if (vlmx_command_apply(state, &parsed)) {
+					state_timeout_reset(state);
+					reply = "ok\n";
+				} else {
+					reply = "error failed\n";
+				}
+			}
+		}
 	}
 	ssize_t ignored = write(client_fd, reply, strlen(reply));
 	(void)ignored;
@@ -204,7 +433,9 @@ void ipc_handle_readable(struct vlmx_state *state) {
 }
 
 // Returns 0 on success, -2 if no instance is running, -1 on other errors.
-int ipc_client_command(const char *command, char *reply, size_t reply_size) {
+int ipc_client_command_overrides(const char *command,
+		const struct vlmx_config_override *overrides, size_t count,
+		char *reply, size_t reply_size) {
 	int fd = connect_to_instance();
 	if (fd < 0) {
 		if (errno == ENOENT || errno == ECONNREFUSED) {
@@ -212,19 +443,66 @@ int ipc_client_command(const char *command, char *reply, size_t reply_size) {
 		}
 		return -1;
 	}
-	struct timeval timeout = {.tv_sec = 2, .tv_usec = 0};
+	struct timeval timeout = {.tv_sec = 5, .tv_usec = 0};
 	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
-	size_t len = strlen(command);
-	char *line = malloc(len + 2);
+
+	size_t line_capacity = strlen(command) + 64;
+	char *line = malloc(line_capacity);
 	if (line == NULL) {
 		close(fd);
 		return -1;
 	}
-	memcpy(line, command, len);
-	line[len] = '\n';
-	line[len + 1] = '\0';
-	size_t total = len + 1;
+	size_t line_len = 0;
+	if (overrides != NULL && count > 0) {
+		line_len = (size_t)snprintf(line, line_capacity, "VLMX2 %zu %s",
+			count, command);
+		for (size_t i = 0; i < count; i++) {
+			char *name = percent_encode(overrides[i].name);
+			char *value = percent_encode(overrides[i].value);
+			if (name == NULL || value == NULL) {
+				free(name);
+				free(value);
+				free(line);
+				close(fd);
+				return -1;
+			}
+			size_t needed = 1 + strlen(name) + 1 +
+				strlen(value) + 2;
+			if (line_len + needed > line_capacity) {
+				size_t new_capacity = line_capacity;
+				while (line_len + needed > new_capacity) {
+					new_capacity *= 2;
+				}
+				char *grown = realloc(line, new_capacity);
+				if (grown == NULL) {
+					free(name);
+					free(value);
+					free(line);
+					close(fd);
+					return -1;
+				}
+				line = grown;
+				line_capacity = new_capacity;
+			}
+			line[line_len++] = ' ';
+			size_t name_len = strlen(name);
+			memcpy(line + line_len, name, name_len);
+			line_len += name_len;
+			line[line_len++] = '=';
+			size_t value_len = strlen(value);
+			memcpy(line + line_len, value, value_len);
+			line_len += value_len;
+			free(name);
+			free(value);
+		}
+	} else {
+		size_t command_len = strlen(command);
+		memcpy(line, command, command_len);
+		line_len = command_len;
+	}
+	line[line_len++] = '\n';
+	size_t total = line_len;
 	size_t sent = 0;
 	while (sent < total) {
 		ssize_t w = write(fd, line + sent, total - sent);
@@ -251,4 +529,9 @@ int ipc_client_command(const char *command, char *reply, size_t reply_size) {
 		snprintf(reply, reply_size, "%s", text);
 	}
 	return 0;
+}
+
+int ipc_client_command(const char *command, char *reply, size_t reply_size) {
+	return ipc_client_command_overrides(command, NULL, 0, reply,
+		reply_size);
 }

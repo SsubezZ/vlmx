@@ -21,6 +21,21 @@
 #define VLMX_LABEL_SCROLL_START_HOLD 10
 #define VLMX_LABEL_SCROLL_END_HOLD 20
 
+enum vlmx_command_action {
+	VL_COMMAND_NONE,
+	VL_COMMAND_VOLUME_UP,
+	VL_COMMAND_VOLUME_DOWN,
+	VL_COMMAND_MUTE_TOGGLE,
+	VL_COMMAND_MUTE_ON,
+	VL_COMMAND_MUTE_OFF,
+};
+
+struct vlmx_command {
+	enum vlmx_command_action action;
+	enum vlmx_row_kind kind;
+	int amount;
+};
+
 struct vlmx_state;
 struct vlmx_audio;
 struct vlmx_media;
@@ -167,6 +182,9 @@ struct vlmx_state {
 	struct vlmx_config config;
 	const struct vlmx_config_override *cli_overrides;
 	size_t cli_override_count;
+	struct vlmx_config_override *dynamic_overrides;
+	size_t dynamic_override_count;
+	size_t dynamic_override_capacity;
 
 	struct wl_display *display;
 	struct wl_registry *registry;
@@ -255,6 +273,8 @@ void state_show(struct vlmx_state *state);
 void state_hide(struct vlmx_state *state);
 void state_request_exit(struct vlmx_state *state);
 void state_reload_config(struct vlmx_state *state);
+bool state_apply_config_overrides(struct vlmx_state *state,
+	const struct vlmx_config_override *overrides, size_t count);
 void state_handle_key(struct vlmx_state *state, uint32_t key, bool pressed,
 	bool shift);
 void state_set_repeat_info(struct vlmx_state *state, int rate, int delay);
@@ -328,9 +348,19 @@ bool ipc_init(struct vlmx_state *state);
 void ipc_finish(struct vlmx_state *state);
 void ipc_handle_readable(struct vlmx_state *state);
 int ipc_client_command(const char *command, char *reply, size_t reply_size);
+int ipc_client_command_overrides(const char *command,
+	const struct vlmx_config_override *overrides, size_t count,
+	char *reply, size_t reply_size);
 const char *ipc_socket_path(void);
 
 // main.c
 uint64_t vlmx_now_ms(void);
+bool vlmx_command_format(const struct vlmx_command *command, char *out,
+	size_t out_size);
+bool vlmx_command_parse_line(const char *line, struct vlmx_command *out);
+
+// state.c
+bool vlmx_command_apply(struct vlmx_state *state,
+	const struct vlmx_command *command);
 
 #endif

@@ -82,6 +82,14 @@ void state_finish(struct vlmx_state *state) {
 	state->last_streams = NULL;
 	state->last_stream_count = 0;
 	state->last_stream_capacity = 0;
+	for (size_t i = 0; i < state->dynamic_override_count; i++) {
+		free(state->dynamic_overrides[i].name);
+		free(state->dynamic_overrides[i].value);
+	}
+	free(state->dynamic_overrides);
+	state->dynamic_overrides = NULL;
+	state->dynamic_override_count = 0;
+	state->dynamic_override_capacity = 0;
 	config_finish(&state->config);
 }
 
@@ -1235,18 +1243,30 @@ void state_hide(struct vlmx_state *state) {
 	reset_pointer_state(state);
 }
 
-void state_reload_config(struct vlmx_state *state) {
-	struct vlmx_config new_config;
-	config_init_defaults(&new_config);
+static bool build_reloaded_config(struct vlmx_state *state,
+		struct vlmx_config *new_config) {
+	config_init_defaults(new_config);
 	char *path = config_default_path();
-	bool ok = config_load_file(&new_config, path);
+	bool ok = config_load_file(new_config, path);
 	free(path);
 	if (ok) {
-		ok = config_apply_overrides(&new_config,
+		ok = config_apply_overrides(new_config,
 			state->cli_overrides, state->cli_override_count);
 	}
+	if (ok) {
+		ok = config_apply_overrides(new_config,
+			state->dynamic_overrides,
+			state->dynamic_override_count);
+	}
 	if (!ok) {
-		config_finish(&new_config);
+		config_finish(new_config);
+	}
+	return ok;
+}
+
+void state_reload_config(struct vlmx_state *state) {
+	struct vlmx_config new_config;
+	if (!build_reloaded_config(state, &new_config)) {
 		return;
 	}
 	bool was_visible = state->visible;
@@ -1259,6 +1279,111 @@ void state_reload_config(struct vlmx_state *state) {
 	if (was_visible) {
 		state_show(state);
 	}
+}
+
+static bool config_needs_surface_recreate(const struct vlmx_config *old_config,
+		const struct vlmx_config *new_config) {
+	const char *old_output = old_config->output != NULL ?
+		old_config->output : "";
+	const char *new_output = new_config->output != NULL ?
+		new_config->output : "";
+	return strcmp(old_output, new_output) != 0 ||
+		old_config->layer != new_config->layer ||
+		old_config->anchor != new_config->anchor ||
+		old_config->margin.top != new_config->margin.top ||
+		old_config->margin.right != new_config->margin.right ||
+		old_config->margin.bottom != new_config->margin.bottom ||
+		old_config->margin.left != new_config->margin.left ||
+		old_config->keybinds != new_config->keybinds ||
+		old_config->close_on_click_outside !=
+			new_config->close_on_click_outside;
+}
+
+bool state_apply_config_overrides(struct vlmx_state *state,
+		const struct vlmx_config_override *overrides, size_t count) {
+	if (state == NULL || (overrides == NULL && count > 0)) {
+		return false;
+	}
+	if (count == 0) {
+		return true;
+	}
+	struct vlmx_config validator;
+	config_init_defaults(&validator);
+	for (size_t i = 0; i < count; i++) {
+		if (!config_apply_option(&validator, overrides[i].name,
+				overrides[i].value)) {
+			config_finish(&validator);
+			return false;
+		}
+	}
+	config_finish(&validator);
+
+	for (size_t i = 0; i < count; i++) {
+		struct vlmx_config_override *existing = NULL;
+		for (size_t j = 0; j < state->dynamic_override_count; j++) {
+			if (strcmp(state->dynamic_overrides[j].name,
+					overrides[i].name) == 0) {
+				existing = &state->dynamic_overrides[j];
+				break;
+			}
+		}
+		char *value = strdup(overrides[i].value);
+		if (value == NULL) {
+			return false;
+		}
+		if (existing != NULL) {
+			free(existing->value);
+			existing->value = value;
+			continue;
+		}
+		if (state->dynamic_override_count ==
+				state->dynamic_override_capacity) {
+			size_t new_capacity =
+				state->dynamic_override_capacity == 0 ? 8 :
+				state->dynamic_override_capacity * 2;
+			struct vlmx_config_override *grown = realloc(
+				state->dynamic_overrides,
+				new_capacity * sizeof(*grown));
+			if (grown == NULL) {
+				free(value);
+				return false;
+			}
+			state->dynamic_overrides = grown;
+			state->dynamic_override_capacity = new_capacity;
+		}
+		char *name = strdup(overrides[i].name);
+		if (name == NULL) {
+			free(value);
+			return false;
+		}
+		struct vlmx_config_override *entry =
+			&state->dynamic_overrides[
+				state->dynamic_override_count++];
+		entry->name = name;
+		entry->value = value;
+	}
+
+	struct vlmx_config new_config;
+	if (!build_reloaded_config(state, &new_config)) {
+		return false;
+	}
+	bool recreate = config_needs_surface_recreate(&state->config,
+		&new_config);
+	bool was_visible = state->visible;
+	if (recreate && was_visible) {
+		state_hide(state);
+	}
+	config_finish(&state->config);
+	state->config = new_config;
+	state_sync_rows(state);
+	if (was_visible) {
+		if (recreate) {
+			state_show(state);
+		} else {
+			state_panel_content_changed(state);
+		}
+	}
+	return true;
 }
 
 static struct vlmx_row *row_by_index(struct vlmx_state *state, size_t idx) {
@@ -1338,6 +1463,73 @@ void state_toggle_row_mute(struct vlmx_state *state, size_t row_idx) {
 	override_set_mute(state, key, mute);
 	audio_set_mute(state->audio, row->kind, row->index, mute);
 	finish_row_change(state);
+}
+
+bool vlmx_command_apply(struct vlmx_state *state,
+		const struct vlmx_command *command) {
+	if (state == NULL || state->audio == NULL || command == NULL ||
+			(command->kind != VL_ROW_SINK &&
+			 command->kind != VL_ROW_SOURCE) ||
+			command->action == VL_COMMAND_NONE) {
+		return false;
+	}
+	struct vlmx_audio_snapshot snapshot;
+	audio_snapshot(state->audio, &snapshot);
+	struct vlmx_audio_device device =
+		command->kind == VL_ROW_SINK ? snapshot.sink : snapshot.source;
+	bool available = snapshot.ready && device.present;
+	audio_snapshot_free(&snapshot);
+	if (!available) {
+		fprintf(stderr, "vlmx: default %s is unavailable\n",
+			command->kind == VL_ROW_SINK ? "sink" : "source");
+		return false;
+	}
+
+	uint64_t now = vlmx_now_ms();
+	prune_overrides(state, now);
+	struct vlmx_key key = {
+		.kind = command->kind,
+		.index = device.index,
+		.valid = true,
+	};
+	struct vlmx_override *ov = find_override(state, key);
+	int current_volume = ov != NULL && ov->has_volume ?
+		ov->volume : device.volume;
+	bool current_mute = ov != NULL && ov->has_mute ?
+		ov->mute : device.mute;
+	bool changed = false;
+	if (command->action == VL_COMMAND_VOLUME_UP ||
+			command->action == VL_COMMAND_VOLUME_DOWN) {
+		int amount = command->amount > 0 ?
+			command->amount : state->config.volume_step;
+		int delta = command->action == VL_COMMAND_VOLUME_UP ?
+			amount : -amount;
+		int max_volume = config_max_volume_for_kind(&state->config,
+			command->kind);
+		int target = clamp_int(current_volume + delta, 0, max_volume);
+		if (target != current_volume) {
+			override_set_volume(state, key, target);
+			audio_set_volume(state->audio, command->kind,
+				device.index, target);
+			changed = true;
+		}
+	} else {
+		bool target_mute = command->action == VL_COMMAND_MUTE_TOGGLE ?
+			!current_mute : command->action == VL_COMMAND_MUTE_ON;
+		if (target_mute != current_mute) {
+			override_set_mute(state, key, target_mute);
+			audio_set_mute(state->audio, command->kind,
+				device.index, target_mute);
+			changed = true;
+		}
+	}
+	if (changed) {
+		state_sync_rows(state);
+		if (state->visible) {
+			state_panel_content_changed(state);
+		}
+	}
+	return true;
 }
 
 static ssize_t row_index_for_key(const struct vlmx_state *state,

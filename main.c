@@ -25,8 +25,12 @@ uint64_t vlmx_now_ms(void) {
 static void usage(FILE *out) {
 	fprintf(out,
 		"Usage: vlmx [OPTIONS]\n"
+		"       vlmx sink|source up|down [AMOUNT]\n"
+		"       vlmx sink|source mute toggle|on|off\n"
 		"\n"
-		"Show the volume mixer, or close the open mixer when run again.\n"
+		"Show the volume mixer, close it when run again, or show it while\n"
+		"adjusting the default sink/source volume or mute. AMOUNT defaults to\n"
+		"volume-step. Options may appear before or after the command.\n"
 		"\n"
 		"Options:\n"
 		"  -h, --help        Show this help\n"
@@ -106,8 +110,29 @@ static int add_pollfd(struct pollfd *fds, int *nfds, int fd) {
 	return idx;
 }
 
+static bool wait_for_device(struct vlmx_audio *audio,
+		enum vlmx_row_kind kind, bool check_volume, int want_volume,
+		bool check_mute, bool want_mute,
+		struct vlmx_audio_device *out);
+
+static int forward_command(const struct vlmx_command *command,
+		const struct vlmx_config_override *overrides, size_t count) {
+	char line[128];
+	(void)vlmx_command_format(command, line, sizeof(line));
+	char reply[64] = {0};
+	int ret = ipc_client_command_overrides(line, overrides, count,
+		reply, sizeof(reply));
+	if (ret != 0) {
+		return ret;
+	}
+	if (strcmp(reply, "ok") == 0) {
+		return 0;
+	}
+	return -3;
+}
+
 static int run_mixer(const struct vlmx_config_override *overrides,
-		size_t override_count) {
+		size_t override_count, const struct vlmx_command *command) {
 	// Block control signals before any library can start a thread (Pango,
 	// fontconfig, PulseAudio) so every thread inherits the mask.
 	block_control_signals();
@@ -136,10 +161,22 @@ static int run_mixer(const struct vlmx_config_override *overrides,
 	state_init(&state);
 
 	if (!ipc_init(&state)) {
-		bool closed_existing =
-			ipc_client_command("toggle", NULL, 0) == 0;
+		bool ok;
+		if (command != NULL && command->action != VL_COMMAND_NONE) {
+			int ret = forward_command(command, overrides,
+				override_count);
+			ok = ret == 0;
+			if (ret == -1) {
+				fprintf(stderr,
+					"vlmx: failed to send command to running mixer\n");
+			} else if (ret == -3) {
+				fprintf(stderr, "vlmx: command failed\n");
+			}
+		} else {
+			ok = ipc_client_command("toggle", NULL, 0) == 0;
+		}
 		state_finish(&state);
-		return closed_existing ? 0 : 1;
+		return ok ? 0 : 1;
 	}
 	if (!wayland_init(&state)) {
 		ipc_finish(&state);
@@ -154,6 +191,20 @@ static int run_mixer(const struct vlmx_config_override *overrides,
 	state.media = media_create();
 
 	wait_for_initial_audio(&state);
+	if (command != NULL && command->action != VL_COMMAND_NONE) {
+		struct vlmx_audio_device device;
+		if (!wait_for_device(state.audio, command->kind,
+				false, 0, false, false, &device) ||
+				!vlmx_command_apply(&state, command)) {
+			if (state.signal_fd >= 0) {
+				close(state.signal_fd);
+				state.signal_fd = -1;
+			}
+			ipc_finish(&state);
+			state_finish(&state);
+			return 1;
+		}
+	}
 	state_show(&state);
 
 	while (state.running) {
@@ -300,16 +351,29 @@ static int append_override(struct vlmx_config_override **overrides,
 // Returns 0 on success, 1 when help or version was printed, and -1 on error.
 static int parse_options(int argc, char **argv,
 		struct vlmx_config_override **out_overrides,
-		size_t *out_count) {
+		size_t *out_count, char ***out_positions,
+		int *out_position_count) {
 	struct vlmx_config_override *overrides = NULL;
 	size_t count = 0;
 	size_t capacity = 0;
 	struct vlmx_config validator;
 	config_init_defaults(&validator);
 	int status = -1;
+	*out_positions = NULL;
+	*out_position_count = 0;
+	char **positions = calloc((size_t)argc, sizeof(*positions));
+	if (positions == NULL) {
+		fprintf(stderr, "vlmx: out of memory\n");
+		goto done;
+	}
+	int position_count = 0;
 
 	for (int i = 1; i < argc; i++) {
 		const char *arg = argv[i];
+		if (arg[0] != '-' || arg[1] == '\0') {
+			positions[position_count++] = argv[i];
+			continue;
+		}
 		if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
 			usage(stdout);
 			status = 1;
@@ -320,7 +384,7 @@ static int parse_options(int argc, char **argv,
 			status = 1;
 			goto done;
 		}
-		if (arg[0] != '-' || arg[1] != '-' || arg[2] == '\0') {
+		if (arg[1] != '-' || arg[2] == '\0') {
 			fprintf(stderr, "vlmx: unknown argument '%s'\n", arg);
 			usage(stderr);
 			goto done;
@@ -367,26 +431,270 @@ static int parse_options(int argc, char **argv,
 	}
 	*out_overrides = overrides;
 	*out_count = count;
+	*out_positions = positions;
+	*out_position_count = position_count;
+	positions = NULL;
 	status = 0;
 done:
 	config_finish(&validator);
+	free(positions);
 	if (status != 0) {
 		free_overrides(overrides, count);
 	}
 	return status;
 }
 
+static bool parse_command_amount(const char *s, int *out) {
+	errno = 0;
+	char *end = NULL;
+	long value = strtol(s, &end, 10);
+	if (errno != 0 || end == s || *end != '\0' ||
+			value < 1 || value > 10000) {
+		return false;
+	}
+	*out = (int)value;
+	return true;
+}
+
+static bool parse_command_tokens(char *const *tokens, int token_count,
+		struct vlmx_command *out, const char **error) {
+	memset(out, 0, sizeof(*out));
+	if (token_count == 0) {
+		return true;
+	}
+	int pos = 0;
+	const char *target = tokens[pos++];
+	if (strcmp(target, "sink") == 0) {
+		out->kind = VL_ROW_SINK;
+	} else if (strcmp(target, "source") == 0) {
+		out->kind = VL_ROW_SOURCE;
+	} else {
+		*error = "unknown command";
+		return false;
+	}
+	if (pos >= token_count) {
+		*error = "missing command action";
+		return false;
+	}
+	const char *action = tokens[pos++];
+	if (strcmp(action, "up") == 0 || strcmp(action, "down") == 0) {
+		out->action = strcmp(action, "up") == 0 ?
+			VL_COMMAND_VOLUME_UP : VL_COMMAND_VOLUME_DOWN;
+		if (pos < token_count) {
+			if (!parse_command_amount(tokens[pos++], &out->amount)) {
+				*error = "invalid volume amount";
+				return false;
+			}
+		}
+	} else if (strcmp(action, "mute") == 0) {
+		if (pos >= token_count) {
+			*error = "missing mute mode";
+			return false;
+		}
+		const char *mode = tokens[pos++];
+		if (strcmp(mode, "toggle") == 0) {
+			out->action = VL_COMMAND_MUTE_TOGGLE;
+		} else if (strcmp(mode, "on") == 0) {
+			out->action = VL_COMMAND_MUTE_ON;
+		} else if (strcmp(mode, "off") == 0) {
+			out->action = VL_COMMAND_MUTE_OFF;
+		} else {
+			*error = "invalid mute mode";
+			return false;
+		}
+	} else {
+		*error = "unknown command action";
+		return false;
+	}
+	if (pos != token_count) {
+		*error = "unexpected command argument";
+		return false;
+	}
+	return true;
+}
+
+static int parse_command(char *const *tokens, int token_count,
+		struct vlmx_command *out) {
+	const char *error = NULL;
+	if (parse_command_tokens(tokens, token_count, out, &error)) {
+		return 0;
+	}
+	fprintf(stderr, "vlmx: %s\n", error);
+	usage(stderr);
+	return -1;
+}
+
+static const char *command_kind_name(enum vlmx_row_kind kind) {
+	return kind == VL_ROW_SINK ? "sink" : "source";
+}
+
+bool vlmx_command_format(const struct vlmx_command *command, char *out,
+		size_t out_size) {
+	if (command == NULL || out == NULL || out_size == 0 ||
+			command->action == VL_COMMAND_NONE) {
+		return false;
+	}
+	const char *kind = command_kind_name(command->kind);
+	switch (command->action) {
+	case VL_COMMAND_VOLUME_UP:
+	case VL_COMMAND_VOLUME_DOWN:
+		if (command->amount > 0) {
+			snprintf(out, out_size, "%s %s %d", kind,
+				command->action == VL_COMMAND_VOLUME_UP ?
+				"up" : "down", command->amount);
+		} else {
+			snprintf(out, out_size, "%s %s", kind,
+				command->action == VL_COMMAND_VOLUME_UP ?
+				"up" : "down");
+		}
+		return true;
+	case VL_COMMAND_MUTE_TOGGLE:
+		snprintf(out, out_size, "%s mute toggle", kind);
+		return true;
+	case VL_COMMAND_MUTE_ON:
+		snprintf(out, out_size, "%s mute on", kind);
+		return true;
+	case VL_COMMAND_MUTE_OFF:
+		snprintf(out, out_size, "%s mute off", kind);
+		return true;
+	case VL_COMMAND_NONE:
+		break;
+	}
+	return false;
+}
+
+bool vlmx_command_parse_line(const char *line, struct vlmx_command *out) {
+	if (line == NULL || out == NULL) {
+		return false;
+	}
+	char buffer[128];
+	snprintf(buffer, sizeof(buffer), "%s", line);
+	char *tokens[6];
+	int count = 0;
+	char *cursor = buffer;
+	while (*cursor != '\0' && count < 6) {
+		while (*cursor == ' ' || *cursor == '\t' ||
+				*cursor == '\r' || *cursor == '\n') {
+			cursor++;
+		}
+		if (*cursor == '\0') {
+			break;
+		}
+		tokens[count++] = cursor;
+		while (*cursor != '\0' && *cursor != ' ' &&
+				*cursor != '\t' && *cursor != '\r' &&
+				*cursor != '\n') {
+			cursor++;
+		}
+		if (*cursor != '\0') {
+			*cursor++ = '\0';
+		}
+	}
+	if (count == 0) {
+		return false;
+	}
+	const char *error = NULL;
+	return parse_command_tokens(tokens, count, out, &error) &&
+		out->action != VL_COMMAND_NONE;
+}
+
+static bool wait_for_device(struct vlmx_audio *audio,
+		enum vlmx_row_kind kind, bool check_volume, int want_volume,
+		bool check_mute, bool want_mute,
+		struct vlmx_audio_device *out) {
+	uint64_t deadline = vlmx_now_ms() + 3000;
+	for (;;) {
+		audio_tick(audio);
+		struct vlmx_audio_snapshot snapshot;
+		audio_snapshot(audio, &snapshot);
+		bool matched = false;
+		if (snapshot.ready) {
+			struct vlmx_audio_device device =
+				kind == VL_ROW_SINK ?
+				snapshot.sink : snapshot.source;
+			if (device.present &&
+					(!check_volume ||
+					 device.volume == want_volume) &&
+					(!check_mute || device.mute == want_mute)) {
+				*out = device;
+				matched = true;
+			}
+		}
+		audio_snapshot_free(&snapshot);
+		if (matched) {
+			return true;
+		}
+		uint64_t now = vlmx_now_ms();
+		if (now >= deadline) {
+			return false;
+		}
+		int wait = (int)(deadline - now);
+		if (wait > 100) {
+			wait = 100;
+		}
+		int fd = audio_get_fd(audio);
+		if (fd >= 0) {
+			struct pollfd pfd = {
+				.fd = fd,
+				.events = POLLIN,
+			};
+			if (poll(&pfd, 1, wait) > 0 &&
+					(pfd.revents & POLLIN)) {
+				audio_handle_wakeup(audio);
+			}
+		} else {
+			struct timespec ts = {
+				.tv_sec = wait / 1000,
+				.tv_nsec = (wait % 1000) * 1000000L,
+			};
+			nanosleep(&ts, NULL);
+		}
+	}
+}
+
 int main(int argc, char **argv) {
 	signal(SIGPIPE, SIG_IGN);
 	struct vlmx_config_override *overrides = NULL;
 	size_t override_count = 0;
+	char **positions = NULL;
+	int position_count = 0;
 	int parse_status = parse_options(argc, argv, &overrides,
-		&override_count);
+		&override_count, &positions, &position_count);
 	if (parse_status > 0) {
+		free(positions);
 		return 0;
 	}
 	if (parse_status < 0) {
+		free(positions);
 		return 2;
+	}
+	struct vlmx_command command;
+	if (parse_command(positions, position_count, &command) < 0) {
+		free(positions);
+		free_overrides(overrides, override_count);
+		return 2;
+	}
+	free(positions);
+	if (command.action != VL_COMMAND_NONE) {
+		int forwarded = forward_command(&command, overrides,
+			override_count);
+		if (forwarded == 0) {
+			free_overrides(overrides, override_count);
+			return 0;
+		}
+		if (forwarded != -2) {
+			if (forwarded == -3) {
+				fprintf(stderr, "vlmx: command failed\n");
+			} else {
+				fprintf(stderr,
+					"vlmx: failed to send command to running mixer\n");
+			}
+			free_overrides(overrides, override_count);
+			return 1;
+		}
+		int ret = run_mixer(overrides, override_count, &command);
+		free_overrides(overrides, override_count);
+		return ret;
 	}
 
 	char reply[64] = {0};
@@ -400,7 +708,7 @@ int main(int argc, char **argv) {
 		free_overrides(overrides, override_count);
 		return 1;
 	}
-	ret = run_mixer(overrides, override_count);
+	ret = run_mixer(overrides, override_count, NULL);
 	free_overrides(overrides, override_count);
 	return ret;
 }

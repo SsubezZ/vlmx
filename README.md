@@ -34,7 +34,16 @@ meson install -C build
 ```sh
 vlmx
 vlmx --anchor=top-right --scroll-step=10
+vlmx sink up 5
+vlmx source mute toggle
 ```
+
+The `sink`/`source` commands show the mixer while adjusting the default
+output/input: `up|down [percent]` and `mute toggle|on|off`. If the mixer is
+already open, the command updates the existing instance, applies any options
+given with it (such as `--show-sink=1 --show-source=0`), and resets its
+inactivity timeout. Options can appear before or after the command, for example
+`vlmx sink up 5 --timeout=1500`.
 
 ## Controls
 

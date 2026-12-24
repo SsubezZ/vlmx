@@ -8,6 +8,10 @@ vlmx - Wayland layer-shell volume mixer
 
 *vlmx* [_OPTIONS_]
 
+*vlmx* _sink_|_source_ *up*|*down* [_percent_]
+
+*vlmx* _sink_|_source_ *mute* *toggle*|*on*|*off*
+
 # DESCRIPTION
 
 *vlmx* is a small overlay volume mixer for Wayland compositors that support
@@ -23,6 +27,23 @@ when the overlay is dismissed with Escape, by clicking the backdrop, when the
 compositor closes the layer surface, when the inactivity timeout configured by
 *timeout* in *vlmx*(5) elapses, or when it receives *SIGINT*, *SIGTERM*, or
 *SIGQUIT*.
+
+The *sink* and *source* commands show the mixer and adjust or mute the default
+output or input. If the mixer is already open, the command is forwarded to the
+running instance, which applies it without spawning another panel, refreshes
+its display, applies any configuration options given with the command, and
+resets its inactivity timeout. Options may be placed before or after the
+command. Volume adjustments default to *volume-step* and are clamped between 0
+and the configured *max-volume-sink* or *max-volume-source*.
+
+# COMMANDS
+
+*sink*|*source* *up*|*down* [_percent_]
+	Raise or lower the default output or input volume by _percent_ points
+	(default *volume-step*).
+
+*sink*|*source* *mute* *toggle*|*on*|*off*
+	Toggle or set the mute state of the default output or input.
 
 # OPTIONS
 
