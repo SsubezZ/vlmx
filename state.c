@@ -74,6 +74,8 @@ void state_finish(struct vlmx_state *state) {
 		cairo_surface_destroy(state->scratch_surface);
 	}
 	free(state->socket_path);
+	free(state->config_path);
+	state->config_path = NULL;
 	free(state->group_ids);
 	state->group_ids = NULL;
 	state->group_id_count = 0;
@@ -1246,9 +1248,14 @@ void state_hide(struct vlmx_state *state) {
 static bool build_reloaded_config(struct vlmx_state *state,
 		struct vlmx_config *new_config) {
 	config_init_defaults(new_config);
-	char *path = config_default_path();
-	bool ok = config_load_file(new_config, path);
-	free(path);
+	bool ok;
+	if (state->config_path != NULL) {
+		ok = config_load_file_required(new_config, state->config_path);
+	} else {
+		char *path = config_default_path();
+		ok = config_load_file(new_config, path);
+		free(path);
+	}
 	if (ok) {
 		ok = config_apply_overrides(new_config,
 			state->cli_overrides, state->cli_override_count);
@@ -1264,10 +1271,10 @@ static bool build_reloaded_config(struct vlmx_state *state,
 	return ok;
 }
 
-void state_reload_config(struct vlmx_state *state) {
+bool state_reload_config(struct vlmx_state *state) {
 	struct vlmx_config new_config;
 	if (!build_reloaded_config(state, &new_config)) {
-		return;
+		return false;
 	}
 	bool was_visible = state->visible;
 	if (was_visible) {
@@ -1279,6 +1286,7 @@ void state_reload_config(struct vlmx_state *state) {
 	if (was_visible) {
 		state_show(state);
 	}
+	return true;
 }
 
 static bool config_needs_surface_recreate(const struct vlmx_config *old_config,
@@ -1318,55 +1326,61 @@ bool state_apply_config_overrides(struct vlmx_state *state,
 	}
 	config_finish(&validator);
 
-	for (size_t i = 0; i < count; i++) {
-		struct vlmx_config_override *existing = NULL;
-		for (size_t j = 0; j < state->dynamic_override_count; j++) {
-			if (strcmp(state->dynamic_overrides[j].name,
-					overrides[i].name) == 0) {
-				existing = &state->dynamic_overrides[j];
-				break;
-			}
-		}
-		char *value = strdup(overrides[i].value);
-		if (value == NULL) {
-			return false;
-		}
-		if (existing != NULL) {
-			free(existing->value);
-			existing->value = value;
-			continue;
-		}
-		if (state->dynamic_override_count ==
-				state->dynamic_override_capacity) {
-			size_t new_capacity =
-				state->dynamic_override_capacity == 0 ? 8 :
-				state->dynamic_override_capacity * 2;
-			struct vlmx_config_override *grown = realloc(
-				state->dynamic_overrides,
-				new_capacity * sizeof(*grown));
-			if (grown == NULL) {
-				free(value);
-				return false;
-			}
-			state->dynamic_overrides = grown;
-			state->dynamic_override_capacity = new_capacity;
-		}
-		char *name = strdup(overrides[i].name);
-		if (name == NULL) {
-			free(value);
-			return false;
-		}
-		struct vlmx_config_override *entry =
-			&state->dynamic_overrides[
-				state->dynamic_override_count++];
-		entry->name = name;
-		entry->value = value;
+	// Options given with this command replace options from earlier
+	// invocations instead of accumulating with them.
+	struct vlmx_config_override *new_overrides =
+		calloc(count, sizeof(*new_overrides));
+	if (new_overrides == NULL) {
+		return false;
 	}
+	for (size_t i = 0; i < count; i++) {
+		new_overrides[i].name = strdup(overrides[i].name);
+		new_overrides[i].value = strdup(overrides[i].value);
+		if (new_overrides[i].name == NULL ||
+				new_overrides[i].value == NULL) {
+			for (size_t j = 0; j <= i; j++) {
+				free(new_overrides[j].name);
+				free(new_overrides[j].value);
+			}
+			free(new_overrides);
+			return false;
+		}
+	}
+
+	const struct vlmx_config_override *old_cli_overrides =
+		state->cli_overrides;
+	size_t old_cli_override_count = state->cli_override_count;
+	struct vlmx_config_override *old_dynamic_overrides =
+		state->dynamic_overrides;
+	size_t old_dynamic_override_count = state->dynamic_override_count;
+	size_t old_dynamic_override_capacity =
+		state->dynamic_override_capacity;
+
+	state->cli_overrides = NULL;
+	state->cli_override_count = 0;
+	state->dynamic_overrides = new_overrides;
+	state->dynamic_override_count = count;
+	state->dynamic_override_capacity = count;
 
 	struct vlmx_config new_config;
 	if (!build_reloaded_config(state, &new_config)) {
+		state->cli_overrides = old_cli_overrides;
+		state->cli_override_count = old_cli_override_count;
+		state->dynamic_overrides = old_dynamic_overrides;
+		state->dynamic_override_count = old_dynamic_override_count;
+		state->dynamic_override_capacity = old_dynamic_override_capacity;
+		for (size_t i = 0; i < count; i++) {
+			free(new_overrides[i].name);
+			free(new_overrides[i].value);
+		}
+		free(new_overrides);
 		return false;
 	}
+	for (size_t i = 0; i < old_dynamic_override_count; i++) {
+		free(old_dynamic_overrides[i].name);
+		free(old_dynamic_overrides[i].value);
+	}
+	free(old_dynamic_overrides);
 	bool recreate = config_needs_surface_recreate(&state->config,
 		&new_config);
 	bool was_visible = state->visible;

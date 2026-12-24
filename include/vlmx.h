@@ -180,6 +180,7 @@ struct vlmx_state {
 	bool visible;
 
 	struct vlmx_config config;
+	char *config_path;
 	const struct vlmx_config_override *cli_overrides;
 	size_t cli_override_count;
 	struct vlmx_config_override *dynamic_overrides;
@@ -272,7 +273,7 @@ void state_panel_content_changed(struct vlmx_state *state);
 void state_show(struct vlmx_state *state);
 void state_hide(struct vlmx_state *state);
 void state_request_exit(struct vlmx_state *state);
-void state_reload_config(struct vlmx_state *state);
+bool state_reload_config(struct vlmx_state *state);
 bool state_apply_config_overrides(struct vlmx_state *state,
 	const struct vlmx_config_override *overrides, size_t count);
 void state_handle_key(struct vlmx_state *state, uint32_t key, bool pressed,
@@ -349,6 +350,7 @@ void ipc_finish(struct vlmx_state *state);
 void ipc_handle_readable(struct vlmx_state *state);
 int ipc_client_command(const char *command, char *reply, size_t reply_size);
 int ipc_client_command_overrides(const char *command,
+	const char *config_path,
 	const struct vlmx_config_override *overrides, size_t count,
 	char *reply, size_t reply_size);
 const char *ipc_socket_path(void);

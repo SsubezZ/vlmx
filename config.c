@@ -378,7 +378,8 @@ bool config_apply_overrides(struct vlmx_config *config,
 	return true;
 }
 
-static bool parse_file(struct vlmx_config *config, const char *path, int depth);
+static bool parse_file(struct vlmx_config *config, const char *path, int depth,
+	bool require_root);
 
 static void expand_include_path(const char *base_file, const char *value,
 		char **out) {
@@ -430,7 +431,7 @@ static void handle_include(struct vlmx_config *config, const char *base_file,
 	int ret = glob(pattern, 0, NULL, &matches);
 	if (ret == 0) {
 		for (size_t i = 0; i < matches.gl_pathc; i++) {
-			parse_file(config, matches.gl_pathv[i], depth + 1);
+			parse_file(config, matches.gl_pathv[i], depth + 1, false);
 		}
 	} else if (ret == GLOB_NOMATCH) {
 		fprintf(stderr, "vlmx: include pattern '%s' matched no files\n",
@@ -440,10 +441,11 @@ static void handle_include(struct vlmx_config *config, const char *base_file,
 	free(pattern);
 }
 
-static bool parse_file(struct vlmx_config *config, const char *path, int depth) {
+static bool parse_file(struct vlmx_config *config, const char *path, int depth,
+		bool require_root) {
 	FILE *file = fopen(path, "r");
 	if (file == NULL) {
-		if (depth == 0 && errno == ENOENT) {
+		if (depth == 0 && errno == ENOENT && !require_root) {
 			return true;
 		}
 		fprintf(stderr, "vlmx: failed to read config '%s': %s\n", path,
@@ -487,7 +489,32 @@ bool config_load_file(struct vlmx_config *config, const char *path) {
 	if (path == NULL || path[0] == '\0') {
 		return true;
 	}
-	return parse_file(config, path, 0);
+	return parse_file(config, path, 0, false);
+}
+
+bool config_load_file_required(struct vlmx_config *config, const char *path) {
+	if (path == NULL || path[0] == '\0') {
+		return true;
+	}
+	return parse_file(config, path, 0, true);
+}
+
+char *config_expand_path(const char *path) {
+	if (path == NULL) {
+		return NULL;
+	}
+	if (path[0] == '~' && (path[1] == '/' || path[1] == '\0')) {
+		const char *home = getenv("HOME");
+		if (home != NULL) {
+			size_t len = strlen(home) + strlen(path) + 1;
+			char *expanded = malloc(len);
+			if (expanded != NULL) {
+				snprintf(expanded, len, "%s%s", home, path + 1);
+			}
+			return expanded;
+		}
+	}
+	return strdup(path);
 }
 
 char *config_default_path(void) {

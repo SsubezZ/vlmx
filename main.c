@@ -35,6 +35,8 @@ static void usage(FILE *out) {
 		"Options:\n"
 		"  -h, --help        Show this help\n"
 		"  -v, --version     Show the version\n"
+		"  --config PATH     Use PATH instead of the default config file\n"
+		"  --config=PATH     Same as --config PATH\n"
 		"  --key=value       Override a vlmx(5) configuration option\n"
 		"  --key value       Same as --key=value\n");
 }
@@ -116,12 +118,13 @@ static bool wait_for_device(struct vlmx_audio *audio,
 		struct vlmx_audio_device *out);
 
 static int forward_command(const struct vlmx_command *command,
+		const char *config_path,
 		const struct vlmx_config_override *overrides, size_t count) {
 	char line[128];
 	(void)vlmx_command_format(command, line, sizeof(line));
 	char reply[64] = {0};
-	int ret = ipc_client_command_overrides(line, overrides, count,
-		reply, sizeof(reply));
+	int ret = ipc_client_command_overrides(line, config_path, overrides,
+		count, reply, sizeof(reply));
 	if (ret != 0) {
 		return ret;
 	}
@@ -131,7 +134,8 @@ static int forward_command(const struct vlmx_command *command,
 	return -3;
 }
 
-static int run_mixer(const struct vlmx_config_override *overrides,
+static int run_mixer(const char *config_path,
+		const struct vlmx_config_override *overrides,
 		size_t override_count, const struct vlmx_command *command) {
 	// Block control signals before any library can start a thread (Pango,
 	// fontconfig, PulseAudio) so every thread inherits the mask.
@@ -139,17 +143,32 @@ static int run_mixer(const struct vlmx_config_override *overrides,
 
 	struct vlmx_state state;
 	memset(&state, 0, sizeof(state));
+	if (config_path != NULL) {
+		state.config_path = strdup(config_path);
+		if (state.config_path == NULL) {
+			fprintf(stderr, "vlmx: out of memory\n");
+			return 1;
+		}
+	}
 	state.cli_overrides = overrides;
 	state.cli_override_count = override_count;
 
 	config_init_defaults(&state.config);
-	char *config_path = config_default_path();
-	if (!config_load_file(&state.config, config_path)) {
-		free(config_path);
+	char *default_path = NULL;
+	const char *path = state.config_path;
+	if (path == NULL) {
+		default_path = config_default_path();
+		path = default_path;
+	}
+	bool loaded = state.config_path != NULL ?
+		config_load_file_required(&state.config, path) :
+		config_load_file(&state.config, path);
+	free(default_path);
+	if (!loaded) {
 		config_finish(&state.config);
+		free(state.config_path);
 		return 1;
 	}
-	free(config_path);
 	if (!config_apply_overrides(&state.config, overrides,
 			override_count)) {
 		fprintf(stderr,
@@ -163,8 +182,8 @@ static int run_mixer(const struct vlmx_config_override *overrides,
 	if (!ipc_init(&state)) {
 		bool ok;
 		if (command != NULL && command->action != VL_COMMAND_NONE) {
-			int ret = forward_command(command, overrides,
-				override_count);
+			int ret = forward_command(command, config_path,
+				overrides, override_count);
 			ok = ret == 0;
 			if (ret == -1) {
 				fprintf(stderr,
@@ -350,15 +369,18 @@ static int append_override(struct vlmx_config_override **overrides,
 
 // Returns 0 on success, 1 when help or version was printed, and -1 on error.
 static int parse_options(int argc, char **argv,
+		char **out_config_path,
 		struct vlmx_config_override **out_overrides,
 		size_t *out_count, char ***out_positions,
 		int *out_position_count) {
 	struct vlmx_config_override *overrides = NULL;
+	char *config_path = NULL;
 	size_t count = 0;
 	size_t capacity = 0;
 	struct vlmx_config validator;
 	config_init_defaults(&validator);
 	int status = -1;
+	*out_config_path = NULL;
 	*out_positions = NULL;
 	*out_position_count = 0;
 	char **positions = calloc((size_t)argc, sizeof(*positions));
@@ -412,6 +434,25 @@ static int parse_options(int argc, char **argv,
 			fprintf(stderr, "vlmx: out of memory\n");
 			goto done;
 		}
+		if (strcmp(name, "config") == 0) {
+			if (value[0] == '\0') {
+				fprintf(stderr,
+					"vlmx: option '--config' requires a path\n");
+				usage(stderr);
+				free(name);
+				goto done;
+			}
+			char *expanded = config_expand_path(value);
+			if (expanded == NULL) {
+				fprintf(stderr, "vlmx: out of memory\n");
+				free(name);
+				goto done;
+			}
+			free(config_path);
+			config_path = expanded;
+			free(name);
+			continue;
+		}
 		if (!config_apply_option(&validator, name, value)) {
 			fprintf(stderr, "vlmx: invalid option '--%s=%s'\n",
 				name, value);
@@ -429,14 +470,17 @@ static int parse_options(int argc, char **argv,
 			goto done;
 		}
 	}
+	*out_config_path = config_path;
 	*out_overrides = overrides;
 	*out_count = count;
 	*out_positions = positions;
 	*out_position_count = position_count;
+	config_path = NULL;
 	positions = NULL;
 	status = 0;
 done:
 	config_finish(&validator);
+	free(config_path);
 	free(positions);
 	if (status != 0) {
 		free_overrides(overrides, count);
@@ -654,31 +698,36 @@ static bool wait_for_device(struct vlmx_audio *audio,
 
 int main(int argc, char **argv) {
 	signal(SIGPIPE, SIG_IGN);
+	char *config_path = NULL;
 	struct vlmx_config_override *overrides = NULL;
 	size_t override_count = 0;
 	char **positions = NULL;
 	int position_count = 0;
-	int parse_status = parse_options(argc, argv, &overrides,
-		&override_count, &positions, &position_count);
+	int parse_status = parse_options(argc, argv, &config_path,
+		&overrides, &override_count, &positions, &position_count);
 	if (parse_status > 0) {
+		free(config_path);
 		free(positions);
 		return 0;
 	}
 	if (parse_status < 0) {
+		free(config_path);
 		free(positions);
 		return 2;
 	}
 	struct vlmx_command command;
 	if (parse_command(positions, position_count, &command) < 0) {
+		free(config_path);
 		free(positions);
 		free_overrides(overrides, override_count);
 		return 2;
 	}
 	free(positions);
 	if (command.action != VL_COMMAND_NONE) {
-		int forwarded = forward_command(&command, overrides,
-			override_count);
+		int forwarded = forward_command(&command, config_path,
+			overrides, override_count);
 		if (forwarded == 0) {
+			free(config_path);
 			free_overrides(overrides, override_count);
 			return 0;
 		}
@@ -689,10 +738,13 @@ int main(int argc, char **argv) {
 				fprintf(stderr,
 					"vlmx: failed to send command to running mixer\n");
 			}
+			free(config_path);
 			free_overrides(overrides, override_count);
 			return 1;
 		}
-		int ret = run_mixer(overrides, override_count, &command);
+		int ret = run_mixer(config_path, overrides, override_count,
+			&command);
+		free(config_path);
 		free_overrides(overrides, override_count);
 		return ret;
 	}
@@ -700,15 +752,18 @@ int main(int argc, char **argv) {
 	char reply[64] = {0};
 	int ret = ipc_client_command("toggle", reply, sizeof(reply));
 	if (ret == 0) {
+		free(config_path);
 		free_overrides(overrides, override_count);
 		return 0;
 	}
 	if (ret != -2) {
 		fprintf(stderr, "vlmx: failed to close running mixer\n");
+		free(config_path);
 		free_overrides(overrides, override_count);
 		return 1;
 	}
-	ret = run_mixer(overrides, override_count, NULL);
+	ret = run_mixer(config_path, overrides, override_count, NULL);
+	free(config_path);
 	free_overrides(overrides, override_count);
 	return ret;
 }

@@ -89,6 +89,8 @@ bool config_apply_option(struct vlmx_config *config, const char *name,
 bool config_apply_overrides(struct vlmx_config *config,
 	const struct vlmx_config_override *overrides, size_t count);
 bool config_load_file(struct vlmx_config *config, const char *path);
+bool config_load_file_required(struct vlmx_config *config, const char *path);
+char *config_expand_path(const char *path);
 char *config_default_path(void);
 int config_max_volume_for_kind(const struct vlmx_config *config,
 	enum vlmx_row_kind kind);

@@ -53,6 +53,11 @@ and the configured *max-volume-sink* or *max-volume-source*.
 *-v*, *--version*
 	Show the version.
 
+*--config* _path_, *--config*=*path*
+	Read configuration from _path_ instead of the default configuration
+	file. A leading *~* is expanded to the home directory. The file must
+	exist. The last *--config* option wins, and *SIGHUP* reloads this file.
+
 *--key*=*value*, *--key* _value_
 	Override any configuration option documented in *vlmx*(5), for example
 	*--anchor=center* or *--scroll-step=10*. Overrides are applied after the

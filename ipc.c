@@ -238,10 +238,13 @@ static char *percent_decode(const char *value) {
 }
 
 static bool parse_vlmx2_request(char *line, struct vlmx_command *parsed,
+		char **out_config_path,
 		struct vlmx_config_override **out_overrides,
 		size_t *out_override_count) {
+	*out_config_path = NULL;
 	*out_overrides = NULL;
 	*out_override_count = 0;
+	char *config_path = NULL;
 	char *save = NULL;
 	char *count_token = strtok_r(line, " \t\r\n", &save);
 	if (count_token == NULL) {
@@ -327,10 +330,23 @@ static bool parse_vlmx2_request(char *line, struct vlmx_command *parsed,
 			free(value);
 			goto fail_overrides;
 		}
-		overrides[i].name = name;
-		overrides[i].value = value;
+		if (strcmp(name, "@config") == 0) {
+			if (value[0] == '\0') {
+				free(name);
+				free(value);
+				goto fail_overrides;
+			}
+			free(config_path);
+			config_path = value;
+			free(name);
+			continue;
+		}
+		overrides[parsed_count].name = name;
+		overrides[parsed_count].value = value;
 		parsed_count++;
 	}
+	*out_config_path = config_path;
+	config_path = NULL;
 	*out_overrides = overrides;
 	*out_override_count = parsed_count;
 	ok = true;
@@ -344,6 +360,7 @@ fail_overrides:
 		}
 		free(overrides);
 	}
+	free(config_path);
 done:
 	free(tokens);
 	return ok;
@@ -374,20 +391,43 @@ static void handle_client(struct vlmx_state *state, int client_fd) {
 	const char *reply = "error unknown command\n";
 	if (strncmp(buffer, "VLMX2 ", 6) == 0) {
 		struct vlmx_command parsed;
+		char *config_path = NULL;
 		struct vlmx_config_override *overrides = NULL;
 		size_t override_count = 0;
-		if (parse_vlmx2_request(buffer + 6, &parsed, &overrides,
-				&override_count)) {
+		if (parse_vlmx2_request(buffer + 6, &parsed, &config_path,
+				&overrides, &override_count)) {
+			char *old_config_path = state->config_path;
+			bool config_changed = false;
+			if (config_path != NULL &&
+					(old_config_path == NULL ||
+					 strcmp(old_config_path, config_path) != 0)) {
+				state->config_path = config_path;
+				config_path = NULL;
+				config_changed = true;
+			}
 			bool ok = state_apply_config_overrides(state,
 				overrides, override_count);
-			if (ok && vlmx_command_apply(state, &parsed)) {
-				state_timeout_reset(state);
-				reply = "ok\n";
-			} else if (!ok) {
+			if (ok && config_changed && override_count == 0) {
+				ok = state_reload_config(state);
+			}
+			if (!ok) {
+				if (config_changed) {
+					free(state->config_path);
+					state->config_path = old_config_path;
+				}
 				reply = "error config\n";
 			} else {
-				reply = "error failed\n";
+				if (config_changed) {
+					free(old_config_path);
+				}
+				if (vlmx_command_apply(state, &parsed)) {
+					state_timeout_reset(state);
+					reply = "ok\n";
+				} else {
+					reply = "error failed\n";
+				}
 			}
+			free(config_path);
 			free_ipc_overrides(overrides, override_count);
 		}
 	} else {
@@ -434,6 +474,7 @@ void ipc_handle_readable(struct vlmx_state *state) {
 
 // Returns 0 on success, -2 if no instance is running, -1 on other errors.
 int ipc_client_command_overrides(const char *command,
+		const char *config_path,
 		const struct vlmx_config_override *overrides, size_t count,
 		char *reply, size_t reply_size) {
 	int fd = connect_to_instance();
@@ -454,12 +495,24 @@ int ipc_client_command_overrides(const char *command,
 		return -1;
 	}
 	size_t line_len = 0;
-	if (overrides != NULL && count > 0) {
+	bool has_config = config_path != NULL && config_path[0] != '\0';
+	if ((overrides != NULL && count > 0) || has_config) {
+		size_t token_count = count + (has_config ? 1 : 0);
 		line_len = (size_t)snprintf(line, line_capacity, "VLMX2 %zu %s",
-			count, command);
-		for (size_t i = 0; i < count; i++) {
-			char *name = percent_encode(overrides[i].name);
-			char *value = percent_encode(overrides[i].value);
+			token_count, command);
+		for (size_t i = 0; i < token_count; i++) {
+			const char *raw_name;
+			const char *raw_value;
+			if (has_config && i == 0) {
+				raw_name = "@config";
+				raw_value = config_path;
+			} else {
+				size_t oi = i - (has_config ? 1 : 0);
+				raw_name = overrides[oi].name;
+				raw_value = overrides[oi].value;
+			}
+			char *name = percent_encode(raw_name);
+			char *value = percent_encode(raw_value);
 			if (name == NULL || value == NULL) {
 				free(name);
 				free(value);
@@ -532,6 +585,6 @@ int ipc_client_command_overrides(const char *command,
 }
 
 int ipc_client_command(const char *command, char *reply, size_t reply_size) {
-	return ipc_client_command_overrides(command, NULL, 0, reply,
+	return ipc_client_command_overrides(command, NULL, NULL, 0, reply,
 		reply_size);
 }
